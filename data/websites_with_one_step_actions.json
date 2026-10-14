@@ -1,0 +1,347 @@
+[
+    {
+        "url": "https://linkedin.com/",
+        "lang": "english",
+        "type": "social_media",
+        "actions": [
+            "Type 'computer science' into search bar",
+            "Click a profile",
+            "Scroll through the feed"
+        ]
+    },
+    {
+        "url": "https://tiktok.com/",
+        "lang": "english",
+        "type": "social_media",
+        "actions": [
+            "Scroll to the next video",
+            "Click a creator's profile",
+            "Hover over a video"
+        ]
+    },
+    {
+        "url": "https://youtube.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": [
+            "Click a video",
+            "Search for 'funny cat'",
+            "Scroll through recommendations"
+        ]
+    },
+    {
+        "url": "https://twitch.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": [
+            "Click on a live stream",
+            "Click on a live channel",
+            "Log in"
+        ]
+    },
+    {
+        "url": "https://netflix.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": [
+            "Click on 'Get Started'",
+            "Fill an email address with 'jozko.mrkvicka@gmail.com'",
+            "Scroll down"
+        ]
+    },
+    {
+        "url": "https://spotify.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": [
+            "Play any song",
+            "Click on artist",
+            "Click on 'browse' button"
+        ]
+    },
+    {
+        "url": "https://coursera.org/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": [
+            "Click on Coursera for Universities",
+            "Explore Personal Development courses",
+            "Scroll to frequently asked questions"
+        ]
+    },
+    {
+        "url": "https://bilibili.com/",
+        "lang": "mandarin",
+        "type": "multimedia",
+        "actions": [
+            "Click a video",
+            "Click a creator",
+            "Scroll through the video feed"
+        ]
+    },
+    {
+        "url": "https://webmd.com/",
+        "lang": "english",
+        "type": "health",
+        "actions": [
+            "Click a health article",
+            "Subscribe to newsletter",
+            "Navigate to BMI calculator"
+        ]
+    },
+    {
+        "url": "https://mojalekaren.sk/",
+        "lang": "slovak",
+        "type": "health",
+        "actions": [
+            "Open a shopping cart",
+            "Click on a product on sale",
+            "Go to Google Play application"
+        ]
+    },
+    {
+        "url": "https://mail.google.com/",
+        "lang": "english",
+        "type": "communication",
+        "actions": [
+            "Change language",
+            "Create new account",
+            "Sign in with 'jozko.mrkvicka"
+        ]
+    },
+    {
+        "url": "https://outlook.live.com/",
+        "lang": "english",
+        "type": "communication",
+        "actions": [
+            "Download an app for Windows",
+            "Navigate to submit feedback",
+            "Navigate to support"
+        ]
+    },
+    {
+        "url": "https://centrum.sk/",
+        "lang": "slovak",
+        "type": "communication",
+        "actions": [
+            "Create new e-mail",
+            "Click on any news",
+            "Change location"
+        ]
+    },
+    {
+        "url": "https://ubereats.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": [
+            "Enter address 'Štúrovo'",
+            "Add your own restaurant",
+            "Click on any city"
+        ]
+    },
+    {
+        "url": "https://bolt.eu/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": [
+            "Download Bolt",
+            "Create a courrier account",
+            "Open navbar menu"
+        ]
+    },
+    {
+        "url": "https://wolt.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": [
+            "Navigate to Wolt+",
+            "Register a restaurant",
+            "Navigate to Wolt on LinkedIn"
+        ]
+    },
+    {
+        "url": "https://ups.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": [
+            "Search for tracking number '1234'",
+            "See service alerts",
+            "Create a shipment"
+        ]
+    },
+
+
+
+
+
+    {
+        "url": "https://dhl.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": [
+            "Click the tracking option",
+            "Click a service point",
+            "Scroll through shipping services"
+        ]
+    },
+    {
+        "url": "https://booking.com/",
+        "lang": "english",
+        "type": "travel",
+        "actions": [
+            "Click a hotel listing",
+            "Click a room option",
+            "Scroll through accommodation results"
+        ]
+    },
+    {
+        "url": "https://zssk.sk/",
+        "lang": "slovak",
+        "type": "travel",
+        "actions": [
+            "Click a train connection",
+            "Click a ticket option",
+            "Scroll through train information"
+        ]
+    },
+    {
+        "url": "https://calendar.google.com/",
+        "lang": "english",
+        "type": "productivity",
+        "actions": [
+            "Click a calendar event",
+            "Click a calendar date",
+            "Scroll through the calendar"
+        ]
+    },
+    {
+        "url": "https://docs.google.com/",
+        "lang": "english",
+        "type": "productivity",
+        "actions": [
+            "Click a document",
+            "Click the Share button",
+            "Scroll through a document"
+        ]
+    },
+    {
+        "url": "https://notion.so/",
+        "lang": "english",
+        "type": "productivity",
+        "actions": [
+            "Click a page",
+            "Click the New page button",
+            "Scroll through a workspace"
+        ]
+    },
+    {
+        "url": "https://bloomberg.com/",
+        "lang": "english",
+        "type": "news",
+        "actions": [
+            "Click a news article",
+            "Click a market item",
+            "Scroll through the latest news"
+        ]
+    },
+    {
+        "url": "https://aktuality.sk/",
+        "lang": "slovak",
+        "type": "news",
+        "actions": [
+            "Click a news article",
+            "Click a news category",
+            "Scroll through the latest news"
+        ]
+    },
+    {
+        "url": "https://dennikn.sk/minuta/",
+        "lang": "slovak",
+        "type": "news",
+        "actions": [
+            "Click a news item",
+            "Click a news category",
+            "Scroll through the latest updates"
+        ]
+    },
+    {
+        "url": "https://zoznam.sk/",
+        "lang": "slovak",
+        "type": "news",
+        "actions": [
+            "Click a search result",
+            "Click a news article",
+            "Scroll through the homepage"
+        ]
+    },
+    {
+        "url": "https://amazon.co.uk/",
+        "lang": "english",
+        "type": "marketplace",
+        "actions": [
+            "Click a product",
+            "Click a product category",
+            "Scroll through product results"
+        ]
+    },
+    {
+        "url": "https://nehnutelnosti.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": [
+            "Click a property listing",
+            "Click a property category",
+            "Scroll through property results"
+        ]
+    },
+    {
+        "url": "https://heureka.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": [
+            "Click a product",
+            "Click a store offer",
+            "Scroll through product results"
+        ]
+    },
+    {
+        "url": "https://bazos.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": [
+            "Click a classified listing",
+            "Click an item category",
+            "Scroll through classified listings"
+        ]
+    },
+    {
+        "url": "https://alza.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": [
+            "Click a product",
+            "Click a product category",
+            "Scroll through product results"
+        ]
+    },
+    {
+        "url": "https://slovensko.sk/",
+        "lang": "slovak",
+        "type": "misc",
+        "actions": [
+            "Click a government service",
+            "Click an information section",
+            "Scroll through the service directory"
+        ]
+    },
+    {
+        "url": "https://profesia.sk/",
+        "lang": "slovak",
+        "type": "misc",
+        "actions": [
+            "Click a job listing",
+            "Click a job category",
+            "Scroll through job results"
+        ]
+    }
+]

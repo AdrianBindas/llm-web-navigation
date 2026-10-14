@@ -1,0 +1,206 @@
+[
+    {
+        "url": "https://www.linkedin.com/",
+        "lang": "english",
+        "type": "social_media",
+        "actions": []
+    },
+    {
+        "url": "https://www.tiktok.com/",
+        "lang": "english",
+        "type": "social_media",
+        "actions": []
+    },
+    {
+        "url": "https://www.youtube.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": []
+    },
+    {
+        "url": "https://www.twitch.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": []
+    },
+    {
+        "url": "https://www.netflix.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": []
+    },
+    {
+        "url": "https://www.spotify.com/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": []
+    },
+    {
+        "url": "https://www.coursera.org/",
+        "lang": "english",
+        "type": "multimedia",
+        "actions": []
+    },
+    {
+        "url": "https://www.bilibili.com/",
+        "lang": "mandarin",
+        "type": "multimedia",
+        "actions": []
+    },
+    {
+        "url": "https://www.webmd.com/",
+        "lang": "english",
+        "type": "health",
+        "actions": []
+    },
+    {
+        "url": "https://www.mojalekaren.sk/",
+        "lang": "slovak",
+        "type": "health",
+        "actions": []
+    },
+    {
+        "url": "https://www.mail.google.com/",
+        "lang": "english",
+        "type": "communication",
+        "actions": []
+    },
+    {
+        "url": "https://www.outlook.live.com/",
+        "lang": "english",
+        "type": "communication",
+        "actions": []
+    },
+    {
+        "url": "https://www.centrum.sk/",
+        "lang": "slovak",
+        "type": "communication",
+        "actions": []
+    },
+    {
+        "url": "https://www.ubereats.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": []
+    },
+    {
+        "url": "https://www.bolt.eu/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": []
+    },
+    {
+        "url": "https://www.wolt.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": []
+    },
+    {
+        "url": "https://www.ups.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": []
+    },
+    {
+        "url": "https://www.dhl.com/",
+        "lang": "english",
+        "type": "logistics",
+        "actions": []
+    },
+    {
+        "url": "https://www.booking.com/",
+        "lang": "english",
+        "type": "travel",
+        "actions": []
+    },
+    {
+        "url": "https://www.zssk.sk/",
+        "lang": "slovak",
+        "type": "travel",
+        "actions": []
+    },
+    {
+        "url": "https://www.calendar.google.com/",
+        "lang": "english",
+        "type": "productivity",
+        "actions": []
+    },
+    {
+        "url": "https://www.docs.google.com/",
+        "lang": "english",
+        "type": "productivity",
+        "actions": []
+    },
+    {
+        "url": "https://www.notion.so/",
+        "lang": "english",
+        "type": "productivity",
+        "actions": []
+    },
+    {
+        "url": "https://www.bloomberg.com/",
+        "lang": "english",
+        "type": "news",
+        "actions": []
+    },
+    {
+        "url": "https://www.aktuality.sk/",
+        "lang": "slovak",
+        "type": "news",
+        "actions": []
+    },
+    {
+        "url": "https://www.dennikn.sk/minuta/",
+        "lang": "slovak",
+        "type": "news",
+        "actions": []
+    },
+    {
+        "url": "https://www.zoznam.sk/",
+        "lang": "slovak",
+        "type": "news",
+        "actions": []
+    },
+    {
+        "url": "https://www.amazon.co.uk/",
+        "lang": "english",
+        "type": "marketplace",
+        "actions": []
+    },
+    {
+        "url": "https://www.nehnutelnosti.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": []
+    },
+    {
+        "url": "https://www.heureka.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": []
+    },
+    {
+        "url": "https://www.bazos.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": []
+    },
+    {
+        "url": "https://www.alza.sk/",
+        "lang": "slovak",
+        "type": "marketplace",
+        "actions": []
+    },
+    {
+        "url": "https://www.slovensko.sk/",
+        "lang": "slovak",
+        "type": "misc",
+        "actions": []
+    },
+    {
+        "url": "https://www.profesia.sk/",
+        "lang": "slovak",
+        "type": "misc",
+        "actions": []
+    }
+]

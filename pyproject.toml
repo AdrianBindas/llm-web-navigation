@@ -15,6 +15,8 @@ dependencies = [
     "torch>=2.12.0",
     "transformers>=5.8.1",
     "qwen-vl-utils>=0.0.14",
+    "requests>=2.32",
+    "python-dotenv>=1.0",
 ]
 
 [project.scripts]
@@ -50,6 +52,9 @@ dev = [
 testpaths = ["tests"]
 markers = [
     "qwen: test that loads the real Qwen model (opt-in via --run-qwen).",
+    "openrouter: test that calls the real OpenRouter API (opt-in via --run-openrouter).",
 ]
 # Flip to true to always run the Qwen model tests, or pass --run-qwen on the CLI.
 run_qwen = false
+# Flip to true to always run the OpenRouter API tests, or pass --run-openrouter.
+run_openrouter = false

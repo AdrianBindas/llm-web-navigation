@@ -7,7 +7,13 @@ from .constants import (
     ELEMENT_ACTIONS,
     SCROLL_DIRECTIONS,
 )
-from .decision_models import DecisionModel, QwenModel, RandomModel
+from .decision_models import (
+    DEFAULT_OPENROUTER_MODEL,
+    DecisionModel,
+    OpenRouterModel,
+    QwenModel,
+    RandomModel,
+)
 from .models import Action, Candidate
 from .parse_utils import (
     ActionParseError,
@@ -19,6 +25,7 @@ from .parse_utils import (
 
 __all__ = [
     "ACTIONS",
+    "DEFAULT_OPENROUTER_MODEL",
     "DEFAULT_SYSTEM_PROMPT",
     "ELEMENT_ACTIONS",
     "SCROLL_DIRECTIONS",
@@ -27,6 +34,7 @@ __all__ = [
     "ActionPredictor",
     "Candidate",
     "DecisionModel",
+    "OpenRouterModel",
     "QwenModel",
     "RandomModel",
     "build_user_prompt",

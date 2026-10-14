@@ -117,11 +117,26 @@ def pytest_addoption(parser):
         type="bool",
         default=False,
     )
+    parser.addoption(
+        "--run-openrouter",
+        action="store_true",
+        default=False,
+        help="Run tests that call the real OpenRouter API.",
+    )
+    parser.addini(
+        "run_openrouter",
+        help="Run tests that call the real OpenRouter API.",
+        type="bool",
+        default=False,
+    )
 
 
 def pytest_configure(config):
     config.addinivalue_line(
         "markers", "qwen: test that loads the real Qwen model (opt-in)."
+    )
+    config.addinivalue_line(
+        "markers", "openrouter: test that calls the real OpenRouter API (opt-in)."
     )
 
 
@@ -129,12 +144,26 @@ def _qwen_enabled(config):
     return bool(config.getoption("--run-qwen") or config.getini("run_qwen"))
 
 
-def pytest_collection_modifyitems(config, items):
-    if _qwen_enabled(config):
-        return
-    skip_qwen = pytest.mark.skip(
-        reason="needs --run-qwen (or run_qwen=true in pyproject) to load Qwen."
+def _openrouter_enabled(config):
+    return bool(
+        config.getoption("--run-openrouter") or config.getini("run_openrouter")
     )
-    for item in items:
-        if "qwen" in item.keywords:
-            item.add_marker(skip_qwen)
+
+
+def pytest_collection_modifyitems(config, items):
+    if not _qwen_enabled(config):
+        skip_qwen = pytest.mark.skip(
+            reason="needs --run-qwen (or run_qwen=true in pyproject) to load Qwen."
+        )
+        for item in items:
+            if "qwen" in item.keywords:
+                item.add_marker(skip_qwen)
+
+    if not _openrouter_enabled(config):
+        skip_openrouter = pytest.mark.skip(
+            reason="needs --run-openrouter (or run_openrouter=true in pyproject) "
+            "to call the OpenRouter API."
+        )
+        for item in items:
+            if "openrouter" in item.keywords:
+                item.add_marker(skip_openrouter)

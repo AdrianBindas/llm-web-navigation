@@ -18,6 +18,7 @@ from action_predictor import (
     ActionPredictor,
     Candidate,
     DecisionModel,
+    OpenRouterModel,
     QwenModel,
     RandomModel,
     build_user_prompt,
@@ -26,7 +27,11 @@ from action_predictor import (
     render_candidates,
 )
 from action_predictor.constants import DEFAULT_SYSTEM_PROMPT
-from action_predictor.decision_models import DEFAULT_QWEN_MODEL
+from action_predictor.decision_models import (
+    DEFAULT_OPENROUTER_MODEL,
+    DEFAULT_QWEN_MODEL,
+    OPENROUTER_API_KEY_ENV,
+)
 
 # A small pseudo-HTML sample in the page_extractor pretty-printed shape: one
 # element per line. Interactible lines carry data-interactible="true"; the
@@ -334,5 +339,169 @@ def test_qwen_model_real_integration():
     from action_predictor import ActionPredictor, QwenModel
 
     predictor = ActionPredictor(model=QwenModel(max_new_tokens=64))
+    action = predictor.predict(SAMPLE_HTML, "click the home link")
+    assert action.action_type in ACTIONS
+
+
+# --- OpenRouterModel -------------------------------------------------------
+
+
+def _fake_openrouter_response(content: str | None = None, *, reasoning: str | None = None):
+    """Build a stub mimicking requests.Response for a chat completion."""
+
+    class _Resp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {
+                "choices": [
+                    {"message": {"content": content, "reasoning": reasoning}}
+                ]
+            }
+
+    return _Resp()
+
+
+def test_openrouter_model_default_name():
+    assert OpenRouterModel().model_name == DEFAULT_OPENROUTER_MODEL
+    assert DEFAULT_OPENROUTER_MODEL == "nvidia/nemotron-3.5-lightning:free"
+
+
+def test_openrouter_construction_is_lazy_no_key_needed(monkeypatch):
+    # Constructing must not require a key or touch the network.
+    monkeypatch.delenv(OPENROUTER_API_KEY_ENV, raising=False)
+    model = OpenRouterModel()
+    assert isinstance(model, DecisionModel)
+    assert model._api_key is None
+
+
+def test_openrouter_build_messages_structure():
+    messages = OpenRouterModel(api_key="x").build_messages("[0] <a>")
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert messages[0]["content"] == DEFAULT_SYSTEM_PROMPT
+    assert messages[1]["content"] == "[0] <a>"
+
+
+def test_openrouter_missing_key_raises_before_network(monkeypatch):
+    monkeypatch.delenv(OPENROUTER_API_KEY_ENV, raising=False)
+    # Ensure .env loading cannot supply a key during this test.
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
+
+    import requests
+
+    def _boom(*args, **kwargs):  # pragma: no cover - must not be called
+        raise AssertionError("network should not be reached without a key")
+
+    monkeypatch.setattr(requests, "post", _boom)
+
+    model = OpenRouterModel()
+    with pytest.raises(RuntimeError, match=OPENROUTER_API_KEY_ENV):
+        model.generate("prompt", [])
+
+
+def test_openrouter_generate_returns_stripped_content(monkeypatch):
+    decision = json.dumps({"action": "finish"})
+    captured = {}
+
+    import requests
+
+    def _fake_post(url, json=None, headers=None, timeout=None):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return _fake_openrouter_response(f"  {decision}\n")
+
+    monkeypatch.setattr(requests, "post", _fake_post)
+
+    model = OpenRouterModel(api_key="secret-key")
+    raw = model.generate(build_user_prompt("[0] <a>", "finish"), [])
+
+    assert raw == decision
+    # Key goes in the Authorization header, payload carries the right model.
+    assert captured["headers"]["Authorization"] == "Bearer secret-key"
+    assert captured["json"]["model"] == DEFAULT_OPENROUTER_MODEL
+    assert [m["role"] for m in captured["json"]["messages"]] == ["system", "user"]
+    # Reasoning is disabled by default so the JSON lands directly in content.
+    assert captured["json"]["reasoning"] == {"enabled": False, "exclude": True}
+
+
+def test_openrouter_reasoning_toggle(monkeypatch):
+    captured = {}
+
+    import requests
+
+    def _fake_post(url, json=None, headers=None, timeout=None):
+        captured["json"] = json
+        return _fake_openrouter_response(content='{"action":"finish"}')
+
+    monkeypatch.setattr(requests, "post", _fake_post)
+
+    # Enabling reasoning must NOT inject the disable directive.
+    OpenRouterModel(api_key="k", reasoning=True).generate("p", [])
+    assert "reasoning" not in captured["json"]
+
+
+def test_openrouter_predictor_end_to_end_mocked(monkeypatch):
+    # The model returns a click on candidate 1; the predictor must map it.
+    candidates = parse_candidates(SAMPLE_HTML)
+    decision = json.dumps({"action": "click", "index": 1})
+
+    import requests
+
+    monkeypatch.setattr(
+        requests, "post",
+        lambda *a, **k: _fake_openrouter_response(decision),
+    )
+
+    predictor = ActionPredictor(model=OpenRouterModel(api_key="k"))
+    action = predictor.predict(SAMPLE_HTML, "click home")
+    assert action.action_type == "click"
+    assert action.element == {"index": 1, "text": candidates[1].text}
+
+
+def test_openrouter_http_error_raises(monkeypatch):
+    import requests
+
+    class _ErrResp:
+        status_code = 401
+        text = "Unauthorized"
+
+        @staticmethod
+        def json():  # pragma: no cover - not reached on error
+            return {}
+
+    monkeypatch.setattr(requests, "post", lambda *a, **k: _ErrResp())
+
+    model = OpenRouterModel(api_key="bad")
+    with pytest.raises(RuntimeError, match="401"):
+        model.generate("prompt", [])
+
+
+def test_openrouter_falls_back_to_reasoning_when_content_null(monkeypatch):
+    # Reasoning models may leave content null and put text in `reasoning`.
+    decision = json.dumps({"action": "finish"})
+
+    import requests
+
+    monkeypatch.setattr(
+        requests, "post",
+        lambda *a, **k: _fake_openrouter_response(
+            content=None, reasoning=f"...thinking... {decision}"
+        ),
+    )
+
+    model = OpenRouterModel(api_key="k")
+    raw = model.generate("prompt", [])
+    # parse_response can still recover the JSON object from the raw text.
+    assert parse_response(raw, []).action_type == "finish"
+
+
+# --- Optional real-API integration (opt-in: --run-openrouter) --------------
+
+
+@pytest.mark.openrouter
+def test_openrouter_model_real_integration():
+    predictor = ActionPredictor(model=OpenRouterModel())
     action = predictor.predict(SAMPLE_HTML, "click the home link")
     assert action.action_type in ACTIONS
