@@ -21,6 +21,7 @@ dependencies = [
 
 [project.scripts]
 page-extractor = "page_extractor_demo:main"
+eval-pipeline = "eval_pipeline_demo:main"
 
 [build-system]
 requires = ["hatchling"]

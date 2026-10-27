@@ -219,3 +219,6 @@ __marimo__/
 
 # Models
 models
+
+# Outputs and cache
+results/*
