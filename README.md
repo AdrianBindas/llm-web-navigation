@@ -6,7 +6,7 @@ Diploma thesis repository
 - ~~Spring 2026 - Exploration of existing approaches~~
 - ~~April 2026 - Writing down introduction and specification of methodology~~
 - ~~May 2026 - Gathering few online website samples~~
-- May 2026 - Implementation of a "proof of concept" Candidate Generation
+- ~~May 2026 - Implementation of a "proof of concept" Candidate Generation~~
 - June 2026 - Implementation of a "proof of concept" Action Prediction (text-based approach first)
 - July 2026 - Data gathering, extending existing bechmark
 - August - September 2026 - Implementation of full method

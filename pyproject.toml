@@ -22,13 +22,14 @@ dependencies = [
 [project.scripts]
 page-extractor = "page_extractor_demo:main"
 eval-pipeline = "eval_pipeline_demo:main"
+snapshot-archiver = "snapshot_archiver_demo:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/page_extractor"]
+packages = ["src/page_extractor", "util/snapshot_archiver"]
 
 [[tool.uv.index]]
 name = "pytorch-cu130"
@@ -51,6 +52,9 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Make both package roots importable under pytest. "src" mirrors the editable
+# install's path entry; "util" hosts standalone CLI utilities (snapshot_archiver).
+pythonpath = ["src", "util"]
 markers = [
     "qwen: test that loads the real Qwen model (opt-in via --run-qwen).",
     "openrouter: test that calls the real OpenRouter API (opt-in via --run-openrouter).",
