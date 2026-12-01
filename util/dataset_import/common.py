@@ -14,7 +14,8 @@ A step record::
 
     {
         "id": "<trajectory>/<step_index>", "trajectory": str, "step_index": int,
-        "dataset": str, "split": str, "query": str, "base_website": str,
+        "dataset": str, "split": str, "base_website": str,
+        "query": str,                      # task; WebLINX: the instruction for this step
         "url": str | None,                 # page the action is performed on
         "origin_url": str | None,          # page the agent starts the trajectory on
         "language": str | None,            # language of the page
@@ -30,7 +31,7 @@ A step record::
             "option": str | None,      # select
             "key": str | None,         # press_key
             "target_url": str | None,  # navigate_to
-            "direction": str | None,   # scroll: "up" / "down"
+            "direction": str | None,   # scroll: "up" / "down" / "left" / "right"
         },
         "screenshot": {"path": str, "width": int, "height": int} | None,
         "html_path": str | None, "ax_path": str | None, "dom_path": str | None,
@@ -91,7 +92,7 @@ def step_records(trajectory: dict) -> list[dict]:
             "step_index": step["step_index"],
             "dataset": trajectory["dataset"],
             "split": trajectory["split"],
-            "query": trajectory["query"],
+            "query": step.get("query") or trajectory["query"],
             "base_website": trajectory["base_website"],
             "url": step["url"],
             "origin_url": trajectory["origin_url"],
@@ -111,7 +112,8 @@ def is_single_turn(record: dict) -> bool:
     """Whether a step is a single-turn sample.
 
     ``back`` needs no page state; ``navigate_to`` is not trained yet. Other
-    actions need the page, and all but ``press_key`` also need the element.
+    actions need the page; ``scroll`` also needs its direction, and all but
+    ``press_key`` the element.
     """
     action_type = record["ground_truth"]["action_type"]
     if action_type == "back":
@@ -120,6 +122,8 @@ def is_single_turn(record: dict) -> bool:
         return False
     if record["screenshot"] is None or record["html_path"] is None:
         return False
+    if action_type == "scroll":
+        return record["ground_truth"]["direction"] is not None
     element = record["ground_truth"]["element"]
     return action_type == "press_key" or (element is not None and element["element_id"] is not None)
 

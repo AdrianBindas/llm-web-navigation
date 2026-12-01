@@ -2,8 +2,8 @@
 single-turn and multi-turn format (see :mod:`dataset_import.common`).
 """
 
-from . import mind2web, webchain
+from . import mind2web, webchain, weblinx
 
-DATASETS = {"multimodal-mind2web": mind2web, "webchain": webchain}
+DATASETS = {"multimodal-mind2web": mind2web, "webchain": webchain, "weblinx": weblinx}
 
-__all__ = ["DATASETS", "mind2web", "webchain"]
+__all__ = ["DATASETS", "mind2web", "webchain", "weblinx"]

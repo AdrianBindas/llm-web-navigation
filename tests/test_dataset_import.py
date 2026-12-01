@@ -2,6 +2,7 @@ import json
 
 import pytest
 from bs4 import BeautifulSoup
+from dataset_import import weblinx
 from dataset_import.common import base_website, ground_truth, step_records, write_views
 from dataset_import.webchain import (
     assign_missing_ids,
@@ -100,3 +101,51 @@ def test_single_turn_selects_trainable_steps(tmp_path):
              _step(4, screenshot=False, action_type="back"),
              _step(5, screenshot=False, action_type="navigate_to")]
     assert write_views(tmp_path, [_trajectory(steps)]) == (1, 3)
+
+
+def _turn(intent, element=None, url="https://a.com/", mouse_x=10, **arguments):
+    metadata = {"url": url, "mouseX": mouse_x, "viewportWidth": 1000, "zoomLevel": 1.25}
+    return {"type": "browser", "state": {},
+            "action": {"intent": intent, "arguments": {"metadata": metadata, "element": element, **arguments}}}
+
+
+def _chat(utterance, speaker="instructor"):
+    return {"type": "chat", "speaker": speaker, "utterance": utterance}
+
+
+def test_weblinx_select_actions():
+    html = {"tagName": "HTML", "bbox": {"x": 0, "y": -250}, "attributes": {}}
+    turns = [
+        _chat("Hi"), _chat("Open a.com"),
+        _turn("load", properties={"transitionType": "typed"}),
+        _chat("Sure", speaker="navigator"),
+        _turn("click"), _turn("submit"),                      # submit caused by the click
+        _chat("Search for b"),
+        _turn("textInput", text="b"), _turn("paste", pasted="b"),  # same input twice
+        _turn("load", url="https://a.com/r", properties={"transitionType": "link"}),
+        _turn("copy"), _turn("click", element=html, mouse_x=995),  # scrollbar
+        _turn("load", url="https://c.com/", properties={"transitionType": "typed"}),
+    ]
+    origin_url, actions = weblinx.select_actions(turns)
+    assert origin_url == "https://a.com/"
+    assert [a["action_type"] for a in actions] == ["click", "type", "scroll", "navigate_to"]
+    assert [a["query"] for a in actions] == ["Open a.com", "Search for b", "Search for b", "Search for b"]
+    assert weblinx.scroll_direction(actions[2]["turn"]["action"]) is None  # scrollbar drag
+
+
+def test_weblinx_scroll_direction_is_the_sign_of_the_scrolled_amount():
+    def direction(x, y):
+        return weblinx.scroll_direction(_turn("scroll", scrollX=x, scrollY=y)["action"])
+    assert direction(0, -200) == "up"
+    assert direction(0, 100) == "down"
+    assert direction(30, 0) == "right"
+    assert direction(0, 0) is None
+
+
+def test_weblinx_process_page_numbers_elements(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text('<head></head><body><p>Hello there, this is an English page.</p>'
+                    '<a data-webtasks-id="u-1">link</a></body>', encoding="utf-8")
+    assert weblinx.process_page(str(page), "u-1") == (4, "en")
+    assert 'data-element-id="4"' in page.read_text(encoding="utf-8")
+    assert weblinx.process_page(str(page), "missing")[0] is None

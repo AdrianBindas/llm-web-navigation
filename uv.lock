@@ -567,12 +567,22 @@ wheels = [
 ]
 
 [[package]]
+name = "langdetect"
+version = "1.0.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/72/a3add0e4eec4eb9e2569554f7c70f4a3c27712f40e3284d483e88094cc0e/langdetect-1.0.9.tar.gz", hash = "sha256:cbc1fef89f8d062739774bd51eda3da3274006b3661d199c2655f6b3f6d605a0", size = 981474 }
+
+[[package]]
 name = "llm-web-navigation"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "bs4" },
     { name = "huggingface-hub" },
+    { name = "langdetect" },
     { name = "pi-heif" },
     { name = "pillow" },
     { name = "playwright" },
@@ -597,6 +607,7 @@ dev = [
 requires-dist = [
     { name = "bs4", specifier = ">=0.0.2" },
     { name = "huggingface-hub", specifier = ">=1.14.0" },
+    { name = "langdetect", specifier = ">=1.0.9" },
     { name = "pi-heif", specifier = "==1.3.0" },
     { name = "pillow", specifier = ">=12.2.0" },
     { name = "playwright", specifier = ">=1.59.0" },

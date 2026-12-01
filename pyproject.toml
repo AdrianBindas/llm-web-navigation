@@ -18,6 +18,7 @@ dependencies = [
     "requests>=2.32",
     "python-dotenv>=1.0",
     "pyarrow>=26.0.1",
+    "langdetect>=1.0.9",
 ]
 
 [project.scripts]

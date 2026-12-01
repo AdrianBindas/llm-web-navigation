@@ -47,11 +47,12 @@ existing extraction pipeline.
 ### Dataset Import (`util/dataset_import`)
 Downloads offline datasets and converts them to one shared format, with a
 single-turn view (one step per line) and a multi-turn view (one trajectory per
-line). Supported: Multimodal-Mind2Web test splits and the WebChain 150-trajectory
-test suite.
+line). Supported: Multimodal-Mind2Web test splits, the WebChain 150-trajectory
+test suite and the WebLINX test_iid split.
 
 ```bash
 python dataset_import_demo.py multimodal-mind2web
+python dataset_import_demo.py weblinx                   # ~9 GB of pages and screenshots
 python dataset_import_demo.py webchain                  # also fetches HTML / AX trees
 python dataset_import_demo.py webchain --skip-download  # reconvert local raw files
 ```
@@ -86,5 +87,11 @@ HTML and target element are known; multi-turn keeps every step.
 - WebChain URLs opened before the first page action give `origin_url`; URLs
   opened later are `navigate_to` steps (multi-turn only, not trained yet).
   `back` steps have no page state but are included in single-turn.
-- Neither dataset has a DOM snapshot, so `dom_path` is always empty and
+- WebLINX element ids are the `data-element-id` numbers added to every element
+  of `page.html`. The trajectory `query` is the task description; each step's
+  `query` is the latest instructor chat message. `language` is `en` or
+  `non-en`, detected from the page text. Steps with a `broken` screenshot or a
+  target missing from the page are left out of single-turn. Scrollbar drags
+  are `scroll` steps without a direction, so they are multi-turn only.
+- No dataset has a DOM snapshot, so `dom_path` is always empty and
   `page_extractor` cannot read these pages directly.
