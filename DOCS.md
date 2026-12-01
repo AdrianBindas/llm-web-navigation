@@ -43,3 +43,48 @@ Snapshots of the same domain (e.g. `google.com/search`, `google.com/ai`) are
 grouped under one domain key. The DOM snapshot matches the shape consumed by
 `page_extractor.SnapshotParser`, so an archived page can be replayed through the
 existing extraction pipeline.
+
+### Dataset Import (`util/dataset_import`)
+Downloads offline datasets and converts them to one shared format, with a
+single-turn view (one step per line) and a multi-turn view (one trajectory per
+line). Supported: Multimodal-Mind2Web test splits and the WebChain 150-trajectory
+test suite.
+
+```bash
+python dataset_import_demo.py multimodal-mind2web
+python dataset_import_demo.py webchain                  # also fetches HTML / AX trees
+python dataset_import_demo.py webchain --skip-download  # reconvert local raw files
+```
+
+Layout produced (paths inside the JSONL files are relative to the dataset folder):
+
+```
+data/datasets/
+  raw/<name>/                       # original downloads (WebChain: fetched/ page cache)
+  <name>/
+    single_turn.jsonl               # one step record per line
+    multi_turn.jsonl                # one trajectory per line, with its step records
+    steps/<trajectory>/<step>/
+      screenshot.png                # .jpeg for Mind2Web
+      page.html
+      ax_tree.json                  # WebChain only
+```
+
+Records follow `data/data_schema.md`; the full field list is in
+`util/dataset_import/common.py`. Single-turn holds only steps whose screenshot,
+HTML and target element are known; multi-turn keeps every step.
+
+- `ground_truth.element.element_id` is an element id inside `page.html`:
+  `backend_node_id` for Mind2Web, `data-imean-axt-id` for WebChain. WebChain
+  elements without a unique id get a new one, written into `page.html`.
+- `bbox` (`[x, y, w, h]`) and `point` are in screenshot pixels. Mind2Web
+  screenshots are full pages, WebChain screenshots are mostly the viewport.
+- `origin_url` is the page the agent starts on; `url` is the page each action
+  is performed on.
+- Mind2Web records no URLs: `url` is empty and `origin_url` comes from a
+  website-to-homepage table, marked with the `inferred_origin_url` tag.
+- WebChain URLs opened before the first page action give `origin_url`; URLs
+  opened later are `navigate_to` steps (multi-turn only, not trained yet).
+  `back` steps have no page state but are included in single-turn.
+- Neither dataset has a DOM snapshot, so `dom_path` is always empty and
+  `page_extractor` cannot read these pages directly.
