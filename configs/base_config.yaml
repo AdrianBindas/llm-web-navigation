@@ -1,0 +1,28 @@
+build_order:
+  - run_args
+  - args
+  - seed
+  - dataset
+
+args:
+  seed: 0
+
+run_args:
+  project_name: runexp_sample_project
+  experiment_class:
+    _target_: hydra.utils.get_class
+    path: run_experiment.DummyExperiment
+  tracker:
+    _target_: run_experiment.WandbTracker
+    project_name: ${run_args.project_name}
+    experiment_name: ${run_args.experiment_name}
+    description: ${run_args.description}
+   
+seed:
+  _target_: run_experiment.set_seed
+  seed: ${args.seed}
+  
+dataset:
+  _target_: datasets.load_dataset
+  path: AI-MO/NuminaMath-TIR
+  split: train[:5%]
