@@ -1,5 +1,29 @@
 # Source code documentation
 
+Every package can be imported or run as a step with `uv run <command>`
+(or `uv run python -m <package>`). Run any command with `--help` for all options.
+
+## Pipeline
+### Page Extractor (`src/page_extractor`)
+Opens a URL in Playwright and writes the filtered pseudo-HTML
+(`playwright_soup.txt`) and an annotated screenshot
+(`images/annotated_screenshot.png`).
+
+```bash
+uv run page-extractor https://www.bilibili.com/
+uv run page-extractor https://www.bilibili.com/ --html-path out/page.txt --headed
+```
+
+### Action Predictor (`src/action_predictor`)
+Predicts the next action for a task on the page extractor output and prints it
+as JSON. Backends: `random` (default), `openrouter` (needs `OPENROUTER_API`),
+`qwen`.
+
+```bash
+uv run action-predictor playwright_soup.txt "Search for cats"
+uv run action-predictor playwright_soup.txt "Search for cats" --model openrouter
+```
+
 ## Utils
 ### Snapshot Archiver (`util/snapshot_archiver`)
 A small CLI that attaches to an **already-running Chrome** over the DevTools
@@ -16,11 +40,11 @@ Usage:
 2. Navigate to the page you want to snapshot, then run:
 
 ```bash
-python snapshot_archiver_demo.py                 # capture the active tab
-python snapshot_archiver_demo.py --tab google    # tab whose URL contains "google"
-python snapshot_archiver_demo.py --tab 0         # first tab by index
-python snapshot_archiver_demo.py --full-page     # full-length screenshot
-python snapshot_archiver_demo.py --list          # print the index grouped by domain
+uv run snapshot-archiver                 # capture the active tab
+uv run snapshot-archiver --tab google    # tab whose URL contains "google"
+uv run snapshot-archiver --tab 0         # first tab by index
+uv run snapshot-archiver --full-page     # full-length screenshot
+uv run snapshot-archiver --list          # print the index grouped by domain
 ```
 
 Attaching never closes your Chrome or its tabs — it only disconnects on exit.
@@ -51,10 +75,10 @@ line). Supported: Multimodal-Mind2Web test splits, the WebChain 150-trajectory
 test suite and the WebLINX test_iid split.
 
 ```bash
-python dataset_import_demo.py multimodal-mind2web
-python dataset_import_demo.py weblinx                   # ~9 GB of pages and screenshots
-python dataset_import_demo.py webchain                  # also fetches HTML / AX trees
-python dataset_import_demo.py webchain --skip-download  # reconvert local raw files
+uv run dataset-import multimodal-mind2web
+uv run dataset-import weblinx                   # ~9 GB of pages and screenshots
+uv run dataset-import webchain                  # also fetches HTML / AX trees
+uv run dataset-import webchain --skip-download  # reconvert local raw files
 ```
 
 Layout produced (paths inside the JSONL files are relative to the dataset folder):

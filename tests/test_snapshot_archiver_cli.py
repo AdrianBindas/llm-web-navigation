@@ -1,11 +1,11 @@
-"""Tests for the snapshot_archiver_demo CLI (offline)."""
+"""Tests for the snapshot_archiver CLI (offline)."""
 
 import importlib
 
 import pytest
 from snapshot_archiver.index import SnapshotIndex, SnapshotRecord
 
-cli = importlib.import_module("snapshot_archiver_demo")
+cli = importlib.import_module("snapshot_archiver.__main__")
 
 
 def test_parser_defaults():

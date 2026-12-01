@@ -1,5 +1,4 @@
-"""Demo / CLI: archive the current page of a running Chrome into the snapshot
-corpus used to test the web-navigation project.
+"""Archive the current page of a running Chrome into the snapshot corpus.
 
 Start Chrome with remote debugging first, then run this tool. Examples:
 
@@ -10,11 +9,11 @@ Start Chrome with remote debugging first, then run this tool. Examples:
     #    Linux:    google-chrome --remote-debugging-port=9222
     #
     # 2. Navigate to the page you want to snapshot, then:
-    python snapshot_archiver_demo.py                     # capture the active tab
-    python snapshot_archiver_demo.py --tab google        # tab whose URL has "google"
-    python snapshot_archiver_demo.py --tab 0              # first tab by index
-    python snapshot_archiver_demo.py --full-page          # full-length screenshot
-    python snapshot_archiver_demo.py --list               # print the index by domain
+    uv run snapshot-archiver                    # capture the active tab
+    uv run snapshot-archiver --tab google       # tab whose URL has "google"
+    uv run snapshot-archiver --tab 0            # first tab by index
+    uv run snapshot-archiver --full-page        # full-length screenshot
+    uv run snapshot-archiver --list             # print the index by domain
 
 Each capture writes screenshot.png, page.html, dom_snapshot.json and
 metadata.json under data/snapshots/<domain>/<slug>_<timestamp>/ and appends a
@@ -26,25 +25,10 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from pathlib import Path
 
-# Make util/ importable when run directly (the editable install only exposes
-# src/). Prepend the sibling util/ directory to sys.path.
-_UTIL_DIR = Path(__file__).resolve().parent / "util"
-if _UTIL_DIR.is_dir() and str(_UTIL_DIR) not in sys.path:
-    sys.path.insert(0, str(_UTIL_DIR))
-
-from snapshot_archiver import SnapshotArchiver, SnapshotIndex
-from snapshot_archiver.constants import (
-    DEFAULT_CDP_ENDPOINT,
-    SNAPSHOTS_DIR,
-    SNAPSHOTS_INDEX_PATH,
-)
-
-# DOM/HTML/titles can contain non-ASCII text (e.g. CJK); avoid crashing on a
-# non-UTF-8 console (common on Windows).
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+from .archiver import SnapshotArchiver
+from .constants import DEFAULT_CDP_ENDPOINT, SNAPSHOTS_DIR, SNAPSHOTS_INDEX_PATH
+from .index import SnapshotIndex
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -101,6 +85,10 @@ def _print_index(index_path: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # DOM/HTML/titles can contain non-ASCII text (e.g. CJK); avoid crashing on a
+    # non-UTF-8 console (common on Windows).
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(
         level=getattr(logging, args.log_level.upper(), logging.INFO),
         format="%(levelname)s %(name)s: %(message)s",
@@ -125,4 +113,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
