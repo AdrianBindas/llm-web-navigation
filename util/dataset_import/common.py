@@ -35,6 +35,7 @@ A step record::
         },
         "screenshot": {"path": str, "width": int, "height": int} | None,
         "html_path": str | None, "ax_path": str | None, "dom_path": str | None,
+        "rationale": str | None,       # why this action is taken, if the dataset provides it
     }
 
 Converters build trajectories as dicts holding the trajectory-level fields
@@ -59,7 +60,7 @@ INFERRED_ORIGIN_TAG = "inferred_origin_url"
 
 
 def base_website(url: str) -> str:
-    """``https://www.rightmove.co.uk/buy`` -> ``rightmove.co.uk``."""
+    """``https://www.example.co.uk/site`` -> ``example.co.uk``."""
     return urlparse(url).netloc.lower().removeprefix("www.")
 
 
@@ -103,6 +104,7 @@ def step_records(trajectory: dict) -> list[dict]:
             "html_path": step["html_path"],
             "ax_path": step["ax_path"],
             "dom_path": step["dom_path"],
+            "rationale": step.get("rationale"),
         }
         records.append(record)
     return records

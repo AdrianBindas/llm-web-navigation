@@ -5,7 +5,9 @@ Source files (Seed/Demo SFT package):
 * ``metadata/actions.parquet`` -- one row per recorded step: action, CSS
   selector, element bbox and the URLs of that step's HTML and AX tree.
 * ``sft/test_suite_150.parquet`` -- viewport screenshots, stored as PNG bytes
-  per sliding window; ``metadata/windows.parquet`` maps them to steps.
+  per sliding window, each followed by an assistant turn whose
+  ``<gui_think>`` text is the step's rationale; ``metadata/windows.parquet``
+  maps them to steps.
 
 HTML and AX trees are hosted on data.imean.tech; they are fetched once into
 ``<raw_dir>/fetched/`` and copied into each step.
@@ -22,6 +24,7 @@ located with the step's CSS selector.
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import logging
@@ -56,6 +59,7 @@ ACTION_TYPES = {
     "launchApp": "navigate_to",
 }
 URL_PATTERN = re.compile(r'https?://[^\s"\\]+')
+THINK_PATTERN = re.compile(r"<gui_think>(.*?)</gui_think>", re.DOTALL)
 
 
 def download(raw_dir: Path) -> None:
@@ -124,18 +128,28 @@ def _fetch(url: str, path: Path) -> bool:
     return True
 
 
-def _screenshots(suite: Path) -> dict[tuple[str, int], bytes]:
-    """Map ``(trace_uid, sft_turn_index)`` to PNG bytes."""
+def _screenshots(suite: Path) -> tuple[dict[tuple[str, int], bytes], dict[tuple[str, int], str]]:
+    """Map ``(trace_uid, sft_turn_index)`` to PNG bytes and to the rationale."""
     windows = {w["window_uid"]: w for w in pq.read_table(suite / "metadata/windows.parquet").to_pylist()}
-    images = {}
+    images, rationales = {}, {}
     sft = pq.ParquetFile(suite / "sft/test_suite_150.parquet")
-    for batch in sft.iter_batches(batch_size=4, columns=["uid", "images"]):
+    for batch in sft.iter_batches(batch_size=4, columns=["uid", "images", "inputs"]):
         for row in batch.to_pylist():
             window = windows[row["uid"]]
             start = int(window["start_sft_turn_index"])
             for offset, blob in enumerate(row["images"]):
                 images[(window["trace_uid"], start + offset)] = blob
-    return images
+            for offset, text in enumerate(assistant_turns(json.loads(row["inputs"]))):
+                match = THINK_PATTERN.search(text)
+                if match:
+                    rationales[(window["trace_uid"], start + offset)] = html.unescape(match.group(1).strip())
+    return images, rationales
+
+
+def assistant_turns(segments: list[dict]) -> list[str]:
+    """Texts of the assistant turns in an SFT row, in order."""
+    return [segments[i + 1]["text"] for i, segment in enumerate(segments[:-1])
+            if segment.get("text") == "assistant\n"]
 
 
 def opened_url(action: dict) -> str | None:
@@ -201,7 +215,7 @@ def convert(raw_dir: Path, out_dir: Path) -> tuple[int, int]:
     for action in pq.read_table(suite / "metadata/actions.parquet").to_pylist():
         actions_by_trace[action["trace_uid"]].append(action)
     logger.info("Loading screenshots")
-    images = _screenshots(suite)
+    images, rationales = _screenshots(suite)
 
     trajectories = []
     pending = []  # (step, source action) pairs whose files are filled in below
@@ -219,7 +233,7 @@ def convert(raw_dir: Path, out_dir: Path) -> tuple[int, int]:
         }
         for index, action in enumerate(actions):
             next_href = actions[index + 1]["href"] if index + 1 < len(actions) else None
-            step = _step(action, next_href, images, out_dir, trace["uid"], index)
+            step = _step(action, next_href, images, rationales, out_dir, trace["uid"], index)
             trajectory["steps"].append(step)
             pending.append((step, action))
         trajectories.append(trajectory)
@@ -244,13 +258,14 @@ def convert(raw_dir: Path, out_dir: Path) -> tuple[int, int]:
     return write_views(out_dir, trajectories)
 
 
-def _step(action: dict, next_href: str | None, images: dict, out_dir: Path,
+def _step(action: dict, next_href: str | None, images: dict, rationales: dict, out_dir: Path,
           trajectory_id: str, index: int) -> dict:
     directory = step_dir(out_dir, trajectory_id, index)
     screenshot = None
-    image = None
+    image = rationale = None
     if action["included_in_sft"] and action["sft_turn_index"] not in (None, ""):
-        image = images.get((action["trace_uid"], int(action["sft_turn_index"])))
+        key = (action["trace_uid"], int(action["sft_turn_index"]))
+        image, rationale = images.get(key), rationales.get(key)
     if image is not None:
         directory.mkdir(parents=True, exist_ok=True)
         picture = Image.open(io.BytesIO(image))
@@ -271,6 +286,7 @@ def _step(action: dict, next_href: str | None, images: dict, out_dir: Path,
         "html_path": None,
         "ax_path": None,
         "dom_path": None,
+        "rationale": rationale,
         "_dir": directory,
     }
 

@@ -213,11 +213,13 @@ def convert(raw_dir: Path, out_dir: Path) -> tuple[int, int]:
         logger.info("Reading %s", parquet_path.name)
         for batch in pq.ParquetFile(parquet_path).iter_batches(batch_size=16):
             for row in batch.to_pylist():
-                _convert_row(row, split_type, out_dir, trajectories)
+                convert_row(row, split_type, out_dir, trajectories)
     return write_views(out_dir, list(trajectories.values()))
 
 
-def _convert_row(row: dict, split_type: str, out_dir: Path, trajectories: dict) -> None:
+def convert_row(row: dict, split_type: str, out_dir: Path, trajectories: dict,
+                dataset: str = "multimodal-mind2web", split: str = "test") -> dict:
+    """Write the step's files, add it to its trajectory and return it."""
     trajectory_id = row["annotation_id"]
     index = int(row["target_action_index"])
     directory = step_dir(out_dir, trajectory_id, index)
@@ -238,15 +240,15 @@ def _convert_row(row: dict, split_type: str, out_dir: Path, trajectories: dict) 
         logger.warning("No homepage known for website %r", row["website"])
     trajectory = trajectories.setdefault(trajectory_id, {
         "trajectory": trajectory_id,
-        "dataset": "multimodal-mind2web",
-        "split": "test",
+        "dataset": dataset,
+        "split": split,
         "query": row["confirmed_task"],
         "base_website": base_website(homepage) if homepage else row["website"],
         "origin_url": homepage,
         "tags": [row["domain"], row["subdomain"], split_type] + ([INFERRED_ORIGIN_TAG] if homepage else []),
         "steps": [],
     })
-    trajectory["steps"].append({
+    step = {
         "step_index": index,
         "url": None,
         "language": LANGUAGE,
@@ -255,4 +257,6 @@ def _convert_row(row: dict, split_type: str, out_dir: Path, trajectories: dict) 
         "html_path": relative(html_path, out_dir),
         "ax_path": None,
         "dom_path": None,
-    })
+    }
+    trajectory["steps"].append(step)
+    return step
