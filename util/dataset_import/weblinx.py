@@ -1,9 +1,11 @@
-"""Import the WebLINX (McGill-NLP/WebLINX-full) test_iid split.
+"""Import WebLINX (McGill-NLP/WebLINX-full).
 
-Each demonstration is a chat between an instructor and a navigator, recorded
-in ``replay.json`` as chat turns and browser turns. Browser turns name the
-page snapshot (``pages/``) and screenshot (``screenshots/``) taken for them.
-Only the files used by browser turns are downloaded; videos are skipped.
+The demo takes the first ``DEMO_PER_SPLIT`` demonstrations of each split; the
+full dataset takes all of them. Each demonstration is a chat between an
+instructor and a navigator, recorded in ``replay.json`` as chat turns and
+browser turns. Browser turns name the page snapshot (``pages/``) and
+screenshot (``screenshots/``) taken for them. Only the files used by browser
+turns are downloaded; videos are skipped.
 
 The trajectory query is the demonstration's one-sentence description; each
 step's query is the latest instructor message before it. Elements are
@@ -13,17 +15,20 @@ element id.
 
 Conversion rules:
 
-* ``scroll`` turns record the scrolled amount (``scrollX``, ``scrollY``);
-  its sign gives the direction.
-* Clicks on the page scrollbar (target ``<html>``) become ``scroll`` steps
-  without a direction: the recorded offset is from before the drag, while the
-  screenshot is from after it.
+* ``scroll`` turns record the scrolled amount (``scrollX``, ``scrollY``),
+  already in screenshot pixels; it is the ``gt_motion``.
+* ``change`` turns on a ``<select>`` are ``select`` steps; ``value`` is the
+  chosen option's value attribute and ``gt_text`` is that option's text, read
+  from the recorded element.
 * Page loads caused by a link or form are dropped; typed or searched URLs are
-  ``navigate_to`` steps, or the ``origin_url`` before the first page action.
+  ``navigate_to`` steps (without page or screenshot), or the first step's
+  ``step_origin_url`` before the first page action.
 * A ``submit`` right after a click is that click's effect and is dropped;
   other submits are an Enter key press. A ``paste`` next to a ``textInput``
   of the same text is the same input and is dropped.
-* Copy and tab actions have no schema action and are dropped.
+* ``copy`` turns are ``copy`` steps; ``gt_text`` is the copied text
+  (``selected``).
+* Tab actions have no schema action and are dropped.
 * Screenshots marked ``broken`` are not used.
 """
 
@@ -35,36 +40,40 @@ import shutil
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
+import polars as pl
 from bs4 import BeautifulSoup
 from huggingface_hub import hf_hub_download
 from langdetect import DetectorFactory, LangDetectException, detect
 from PIL import Image
 
-from .common import base_website, ground_truth, relative, step_dir, write_views
+from .common import base_website, option_text, relative, step_dir, steps_frame
 
 logger = logging.getLogger(__name__)
 
 REPO_ID = "McGill-NLP/WebLINX-full"
-SPLITS = ("test_iid",)
+# iid_all is left out: it repeats demonstrations of other splits.
+SPLITS = ("train", "valid", "test_iid", "test_cat", "test_geo", "test_vis", "test_web")
+DEMO_PER_SPLIT = 10
+ELEMENT_ATTRIBUTE = "data-element-id"
+ORIGIN_COLUMN = "uid"
 DOWNLOAD_WORKERS = 16
 UID_ATTRIBUTE = "data-webtasks-id"
-ID_ATTRIBUTE = "data-element-id"
-SCROLLBAR_WIDTH = 20  # CSS pixels at the right edge of the viewport
 NAVIGATION_TRANSITIONS = ("typed", "generated")  # address bar URL or search
 LANGUAGE_SAMPLE_CHARS = 3000
 
 INTENTS = {
     "click": "click", "hover": "hover", "textInput": "type", "paste": "paste",
-    "scroll": "scroll", "submit": "press_key", "load": "navigate_to",
+    "scroll": "scroll", "submit": "press_key", "load": "navigate_to", "change": "select", "copy": "copy",
 }
 
 DetectorFactory.seed = 0
 
 
-def _demos(raw_dir: Path, splits) -> list[tuple[str, str]]:
-    """``(split, demo)`` pairs of the given splits."""
+def _demos(raw_dir: Path, full: bool) -> list[tuple[str, str]]:
+    """``(split, demo)`` pairs of the demo or full dataset."""
     names = json.loads((raw_dir / "splits.json").read_text(encoding="utf-8"))
-    return [(split, demo) for split in splits for demo in names[split]]
+    limit = None if full else DEMO_PER_SPLIT
+    return [(split, demo) for split in SPLITS for demo in names[split][:limit]]
 
 
 def _browser_turns(demo_dir: Path) -> list[dict]:
@@ -86,9 +95,9 @@ def _download_files(raw_dir: Path, paths: list[str]) -> None:
         list(pool.map(fetch, missing))
 
 
-def download(raw_dir: Path, splits=SPLITS) -> None:
+def download(raw_dir: Path, full: bool = False) -> None:
     hf_hub_download(REPO_ID, "splits.json", repo_type="dataset", local_dir=raw_dir)
-    demos = [demo for _, demo in _demos(raw_dir, splits)]
+    demos = [demo for _, demo in _demos(raw_dir, full)]
     _download_files(raw_dir, [f"demonstrations/{d}/{name}" for d in demos
                               for name in ("replay.json", "form.json")])
     files = set()
@@ -105,11 +114,23 @@ def download(raw_dir: Path, splits=SPLITS) -> None:
     _download_files(raw_dir, sorted(files))
 
 
-def is_scrollbar_click(action: dict) -> bool:
-    element = action["arguments"].get("element") or {}
-    metadata = action["arguments"]["metadata"]
-    return (action["intent"] == "click" and element.get("tagName") == "HTML"
-            and metadata["mouseX"] >= metadata["viewportWidth"] - SCROLLBAR_WIDTH)
+def load(raw_dir: Path, full: bool = False) -> pl.DataFrame:
+    """One row per replay turn (as JSON), with its demonstration's split and form."""
+    rows = []
+    for split, demo in _demos(raw_dir, full):
+        demo_dir = raw_dir / "demonstrations" / demo
+        if not (demo_dir / "replay.json").exists():
+            logger.warning("Demonstration %s is not downloaded", demo)
+            continue
+        form = json.loads((demo_dir / "form.json").read_text(encoding="utf-8"))
+        replay = json.loads((demo_dir / "replay.json").read_text(encoding="utf-8"))
+        for index, turn in enumerate(replay["data"]):
+            rows.append({"uid": f"{demo}/{index}", "split": split, "demo": demo, "turn_index": index,
+                         "description": form["description"], "tasks": form["tasks"],
+                         "turn": json.dumps(turn, ensure_ascii=False)})
+    if not rows:
+        raise FileNotFoundError(f"no WebLINX demonstrations in {raw_dir}; download them first")
+    return pl.DataFrame(rows)
 
 
 def _action_type(browser: list[dict], index: int) -> str | None:
@@ -121,14 +142,14 @@ def _action_type(browser: list[dict], index: int) -> str | None:
         return None
     if intent == "submit" and index > 0 and browser[index - 1]["action"]["intent"] == "click":
         return None
+    if intent == "change" and (arguments.get("element") or {}).get("tagName") != "SELECT":
+        return None
     if intent == "paste":
         pasted = (arguments.get("pasted") or "").strip()
         neighbours = [browser[j]["action"] for j in (index - 1, index + 1) if 0 <= j < len(browser)]
         if pasted and any(n["intent"] == "textInput" and pasted in (n["arguments"].get("text") or "")
                           for n in neighbours):
             return None
-    if is_scrollbar_click(action):
-        return "scroll"
     return INTENTS[intent]
 
 
@@ -160,16 +181,9 @@ def _url(turn: dict) -> str | None:
     return turn["action"]["arguments"]["metadata"]["url"] or None
 
 
-def scroll_direction(action: dict) -> str | None:
-    """Direction of a ``scroll`` turn; ``None`` for scrollbar drags and zero amounts."""
-    if action["intent"] != "scroll":
-        return None
-    dx, dy = action["arguments"]["scrollX"], action["arguments"]["scrollY"]
-    if dy:
-        return "down" if dy > 0 else "up"
-    if dx:
-        return "right" if dx > 0 else "left"
-    return None
+def scroll_motion(action: dict) -> list[float]:
+    """``[scrollX, scrollY]`` of a ``scroll`` turn."""
+    return [float(action["arguments"]["scrollX"]), float(action["arguments"]["scrollY"])]
 
 
 def page_language(soup: BeautifulSoup) -> str | None:
@@ -188,63 +202,64 @@ def process_page(html_path: str, uid: str | None) -> tuple[int | None, str | Non
     soup = BeautifulSoup(path.read_text(encoding="utf-8", errors="replace"), "html.parser")
     target = None
     for number, element in enumerate(soup.find_all(True), start=1):
-        element[ID_ATTRIBUTE] = str(number)
+        element[ELEMENT_ATTRIBUTE] = str(number)
         if target is None and uid and element.get(UID_ATTRIBUTE) == uid:
             target = number
     path.write_text(str(soup), encoding="utf-8")
     return target, page_language(soup)
 
 
-def convert(raw_dir: Path, out_dir: Path, splits=SPLITS) -> tuple[int, int]:
+def convert(raw_dir: Path, out_dir: Path, full: bool = False) -> pl.DataFrame:
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
-    trajectories = []
+    rows = []
     pages = []  # (step, html path, target uid)
-    for split, demo in _demos(raw_dir, splits):
+    for (split, demo), group in load(raw_dir, full).group_by("split", "demo", maintain_order=True):
         demo_dir = raw_dir / "demonstrations" / demo
-        if not (demo_dir / "replay.json").exists():
-            logger.warning("Demonstration %s is not downloaded", demo)
-            continue
-        form = json.loads((demo_dir / "form.json").read_text(encoding="utf-8"))
-        replay = json.loads((demo_dir / "replay.json").read_text(encoding="utf-8"))
-        origin_url, actions = select_actions(replay["data"])
-        steps = []
+        turns = [{**json.loads(turn), "uid": uid} for uid, turn in zip(group["uid"], group["turn"])]
+        origin_url, actions = select_actions(turns)
+        page_url = origin_url
         for index, action in enumerate(actions):
-            step, uid = _step(action, demo_dir, step_dir(out_dir, demo, index), out_dir, index)
-            steps.append(step)
-            if step["html_path"]:
+            step, uid = _step(action, demo_dir, step_dir(out_dir, demo, index), out_dir)
+            if step["gt_action_type"] == "navigate_to":
+                step["step_origin_url"] = page_url
+                page_url = step["gt_target_url"]
+            else:
+                page_url = step["step_origin_url"]
+            step.update({
+                "trajectory": demo,
+                "step_index": index,
+                "dataset": "weblinx",
+                "split": split,
+                "trajectory_query": group["description"][0].strip(),
+                "base_website": base_website(origin_url) if origin_url else None,
+                "tags": list(group["tasks"][0]),
+            })
+            rows.append(step)
+            if step.get("html_path"):
                 pages.append((step, str(out_dir / step["html_path"]), uid))
-        trajectories.append({
-            "trajectory": demo,
-            "dataset": "weblinx",
-            "split": "test",
-            "query": form["description"].strip(),
-            "base_website": base_website(origin_url) if origin_url else None,
-            "origin_url": origin_url,
-            "tags": [*form["tasks"], split],
-            "steps": steps,
-        })
 
     logger.info("Numbering elements and locating targets in %d pages", len(pages))
     with ProcessPoolExecutor() as pool:
         results = pool.map(process_page, [p for _, p, _ in pages], [u for _, _, u in pages], chunksize=4)
         for (step, _, _), (element_id, language) in zip(pages, results):
             step["language"] = language
-            if step["ground_truth"]["element"] is not None:
-                step["ground_truth"]["element"]["element_id"] = element_id
-    return write_views(out_dir, trajectories)
+            if element_id is not None:
+                step["gt_html_element"] = str(element_id)
+    return steps_frame(rows)
 
 
-def _element(arguments: dict) -> tuple[dict | None, str | None]:
-    """Target element (bbox and point in screenshot pixels) and its uid."""
+def _element(arguments: dict) -> tuple[dict, str | None]:
+    """Target bbox and point in screenshot pixels, and the target's uid."""
     element = arguments.get("element")
     if not element:
-        return None, None
+        return {}, None
     bbox = element["bbox"]
     properties = arguments.get("properties") or {}
-    point = [properties["clientX"], properties["clientY"]] if "clientX" in properties else None
-    return ({"element_id": None, "bbox": [bbox["x"], bbox["y"], bbox["width"], bbox["height"]],
-             "point": point}, element["attributes"].get(UID_ATTRIBUTE))
+    location = {"gt_bbox": [float(bbox[k]) for k in ("x", "y", "width", "height")]}
+    if "clientX" in properties:
+        location["gt_point"] = [float(properties["clientX"]), float(properties["clientY"])]
+    return location, element["attributes"].get(UID_ATTRIBUTE)
 
 
 def _copy(source: Path, target: Path) -> bool:
@@ -255,42 +270,39 @@ def _copy(source: Path, target: Path) -> bool:
     return True
 
 
-def _step(action: dict, demo_dir: Path, directory: Path, out_dir: Path, index: int) -> tuple[dict, str | None]:
+def _step(action: dict, demo_dir: Path, directory: Path, out_dir: Path) -> tuple[dict, str | None]:
+    """Copy the step's files; return its step fields (without trajectory fields) and target uid."""
     turn, action_type = action["turn"], action["action_type"]
     arguments, state = turn["action"]["arguments"], turn["state"]
-    screenshot = html_path = None
-    if action_type != "navigate_to":
-        if state.get("screenshot") and state.get("screenshot_status") != "broken":
-            source = demo_dir / "screenshots" / state["screenshot"]
-            target = directory / f"screenshot{source.suffix}"
-            if _copy(source, target):
-                with Image.open(target) as image:
-                    screenshot = {"path": relative(target, out_dir), "width": image.width, "height": image.height}
-        if state.get("page") and _copy(demo_dir / "pages" / state["page"], directory / "page.html"):
-            html_path = relative(directory / "page.html", out_dir)
+    step = {"origin_id": turn["uid"], "step_query": action["query"], "gt_action_type": action_type}
+    if action_type == "navigate_to":
+        step["gt_target_url"] = _url(turn)
+        return step, None
 
-    element, uid = (None, None) if action_type in ("navigate_to", "scroll") else _element(arguments)
+    step["step_origin_url"] = _url(turn)
+    if state.get("screenshot") and state.get("screenshot_status") != "broken":
+        source = demo_dir / "screenshots" / state["screenshot"]
+        target = directory / f"screenshot{source.suffix}"
+        if _copy(source, target):
+            with Image.open(target) as image:
+                step.update(screenshot_path=relative(target, out_dir), width=image.width, height=image.height)
+    if state.get("page") and _copy(demo_dir / "pages" / state["page"], directory / "page.html"):
+        step["html_path"] = relative(directory / "page.html", out_dir)
+
+    if action_type == "scroll":
+        step["gt_motion"] = scroll_motion(turn["action"])
+        return step, None
+    location, uid = _element(arguments)
+    step.update(location)
     if action_type == "type":
-        truth = ground_truth(action_type, element, text=arguments.get("text"))
+        step["gt_text"] = arguments.get("text")
     elif action_type == "paste":
-        truth = ground_truth(action_type, element, text=arguments.get("pasted"))
+        step["gt_text"] = arguments.get("pasted")
+    elif action_type == "select":
+        options = BeautifulSoup(arguments["element"].get("innerHTML") or "", "html.parser")
+        step["gt_text"] = option_text(options, arguments.get("value"))
+    elif action_type == "copy":
+        step["gt_text"] = arguments.get("selected")
     elif action_type == "press_key":
-        truth = ground_truth(action_type, element, key="Enter")
-    elif action_type == "navigate_to":
-        truth = ground_truth(action_type, target_url=_url(turn))
-    elif action_type == "scroll":
-        truth = ground_truth(action_type, direction=scroll_direction(turn["action"]))
-    else:
-        truth = ground_truth(action_type, element)
-    step = {
-        "step_index": index,
-        "url": None if action_type == "navigate_to" else _url(turn),
-        "query": action["query"],
-        "language": None,
-        "ground_truth": truth,
-        "screenshot": screenshot,
-        "html_path": html_path,
-        "ax_path": None,
-        "dom_path": None,
-    }
+        step["gt_key"] = "Enter"
     return step, uid

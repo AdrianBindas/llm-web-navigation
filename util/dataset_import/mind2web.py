@@ -1,12 +1,13 @@
-"""Import Multimodal-Mind2Web (osunlp/Multimodal-Mind2Web) test splits.
+"""Import Multimodal-Mind2Web (osunlp/Multimodal-Mind2Web).
 
 Each source row is one step: raw HTML, a full-page screenshot, the operation
 and the ground-truth element (``pos_candidates``). Steps are grouped into
 trajectories by ``annotation_id``. Every element in the HTML carries a
 ``backend_node_id``, which is used as the element id.
 
-The dataset records no URLs: ``origin_url`` is inferred from the website name
-(and tagged as such), and step URLs stay unknown.
+The dataset has no step instruction, so steps are multi-step only. It records
+no URLs: the first step's ``step_origin_url`` is inferred from the website name
+(and tagged as such), later ones stay unknown.
 """
 
 from __future__ import annotations
@@ -17,24 +18,20 @@ import logging
 import shutil
 from pathlib import Path
 
-import pyarrow.parquet as pq
+import polars as pl
 from huggingface_hub import snapshot_download
 from PIL import Image
 
-from .common import (
-    INFERRED_ORIGIN_TAG,
-    base_website,
-    ground_truth,
-    relative,
-    step_dir,
-    write_views,
-)
+from .common import INFERRED_ORIGIN_TAG, base_website, relative, step_dir, steps_frame
 
 logger = logging.getLogger(__name__)
 
 REPO_ID = "osunlp/Multimodal-Mind2Web"
-SPLITS = ("test_task", "test_website", "test_domain")
+SPLITS = ("train", "test_task", "test_website", "test_domain")
+ELEMENT_ATTRIBUTE = "backend_node_id"
+ORIGIN_COLUMN = "action_uid"
 LANGUAGE = "en"
+BATCH_ROWS = 64
 
 # Homepage of each website in the test splits. Mind2Web records only the
 # website name, so the start URL is inferred from it.
@@ -169,24 +166,35 @@ HOMEPAGES = {
 }
 
 
-def download(raw_dir: Path, splits=SPLITS) -> None:
-    snapshot_download(
-        REPO_ID, repo_type="dataset", local_dir=raw_dir,
-        allow_patterns=[f"data/{split}-*.parquet" for split in splits],
-    )
+def patterns(full: bool, splits=SPLITS) -> list[str]:
+    """Shard files of the given splits; the demo takes the first shard of each."""
+    shard = "*" if full else "00000"
+    return [f"data/{split}-{shard}-*.parquet" for split in splits]
 
 
-def _element(row: dict) -> dict | None:
+def download(raw_dir: Path, full: bool = False, splits=SPLITS) -> None:
+    snapshot_download(REPO_ID, repo_type="dataset", local_dir=raw_dir, allow_patterns=patterns(full, splits))
+
+
+def load(raw_dir: Path, full: bool = False, splits=SPLITS) -> pl.LazyFrame:
+    """Raw rows of the downloaded shards, with their ``split``."""
+    frames = [pl.scan_parquet(path).with_columns(split=pl.lit(path.name.split("-")[0]))
+              for pattern in patterns(full, splits) for path in sorted(raw_dir.glob(pattern))]
+    if not frames:
+        raise FileNotFoundError(f"no Mind2Web shards in {raw_dir}; download them first")
+    return pl.concat(frames)
+
+
+def _element(row: dict) -> dict:
     candidates = [json.loads(c) for c in row["pos_candidates"]]
     chosen = next((c for c in candidates if c.get("is_original_target")), None)
     chosen = chosen or (candidates[0] if candidates else None)
     if chosen is None:
-        return None
+        return {}
     rect = json.loads(chosen["attributes"]).get("bounding_box_rect")
     return {
-        "element_id": int(chosen["backend_node_id"]),
-        "bbox": [float(v) for v in rect.split(",")] if rect else None,
-        "point": None,
+        "gt_html_element": str(chosen["backend_node_id"]),
+        "gt_bbox": [float(v) for v in rect.split(",")] if rect else None,
     }
 
 
@@ -194,69 +202,57 @@ def _ground_truth(row: dict) -> dict:
     operation = json.loads(row["operation"])
     op = operation["original_op"].lower()
     value = operation["value"] or None
-    element = _element(row)
+    truth = _element(row)
     if op == "enter":
-        return ground_truth("press_key", element, key="Enter")
+        return {**truth, "gt_action_type": "press_key", "gt_key": "Enter"}
     if op == "type":
-        return ground_truth("type", element, text=value)
+        return {**truth, "gt_action_type": "type", "gt_text": value}
     if op == "select":
-        return ground_truth("select", element, option=value)
-    return ground_truth(op, element)
+        return {**truth, "gt_action_type": "select", "gt_text": value}
+    return {**truth, "gt_action_type": op}
 
 
-def convert(raw_dir: Path, out_dir: Path) -> tuple[int, int]:
-    shutil.rmtree(out_dir, ignore_errors=True)
-    out_dir.mkdir(parents=True)
-    trajectories: dict[str, dict] = {}
-    for parquet_path in sorted((raw_dir / "data").glob("*.parquet")):
-        split_type = parquet_path.name.split("-")[0]
-        logger.info("Reading %s", parquet_path.name)
-        for batch in pq.ParquetFile(parquet_path).iter_batches(batch_size=16):
-            for row in batch.to_pylist():
-                convert_row(row, split_type, out_dir, trajectories)
-    return write_views(out_dir, list(trajectories.values()))
-
-
-def convert_row(row: dict, split_type: str, out_dir: Path, trajectories: dict,
-                dataset: str = "multimodal-mind2web", split: str = "test") -> dict:
-    """Write the step's files, add it to its trajectory and return it."""
-    trajectory_id = row["annotation_id"]
+def step(row: dict, out_dir: Path, dataset: str = "mind2web") -> dict:
+    """Write the step's files and return its step row."""
+    trajectory = row["annotation_id"]
     index = int(row["target_action_index"])
-    directory = step_dir(out_dir, trajectory_id, index)
+    directory = step_dir(out_dir, trajectory, index)
     directory.mkdir(parents=True)
 
-    screenshot = None
+    screenshot = {}
     if row["screenshot"] is not None:
         image_bytes = row["screenshot"]["bytes"]
         image = Image.open(io.BytesIO(image_bytes))
-        screenshot_path = directory / f"screenshot.{image.format.lower()}"
-        screenshot_path.write_bytes(image_bytes)
-        screenshot = {"path": relative(screenshot_path, out_dir), "width": image.width, "height": image.height}
+        path = directory / f"screenshot.{image.format.lower()}"
+        path.write_bytes(image_bytes)
+        screenshot = {"screenshot_path": relative(path, out_dir), "width": image.width, "height": image.height}
     html_path = directory / "page.html"
     html_path.write_text(row["raw_html"], encoding="utf-8")
 
     homepage = HOMEPAGES.get(row["website"])
     if homepage is None:
-        logger.warning("No homepage known for website %r", row["website"])
-    trajectory = trajectories.setdefault(trajectory_id, {
-        "trajectory": trajectory_id,
-        "dataset": dataset,
-        "split": split,
-        "query": row["confirmed_task"],
-        "base_website": base_website(homepage) if homepage else row["website"],
-        "origin_url": homepage,
-        "tags": [row["domain"], row["subdomain"], split_type] + ([INFERRED_ORIGIN_TAG] if homepage else []),
-        "steps": [],
-    })
-    step = {
+        logger.debug("No homepage known for website %r", row["website"])
+    return {
+        "trajectory": trajectory,
+        "origin_id": row["action_uid"],
         "step_index": index,
-        "url": None,
+        "dataset": dataset,
+        "split": row["split"],
+        "trajectory_query": row["confirmed_task"],
+        "base_website": base_website(homepage) if homepage else row["website"],
+        "step_origin_url": homepage if index == 0 else None,
         "language": LANGUAGE,
-        "ground_truth": _ground_truth(row),
-        "screenshot": screenshot,
+        "tags": [row["domain"], row["subdomain"]] + ([INFERRED_ORIGIN_TAG] if homepage else []),
+        **_ground_truth(row),
+        **screenshot,
         "html_path": relative(html_path, out_dir),
-        "ax_path": None,
-        "dom_path": None,
     }
-    trajectory["steps"].append(step)
-    return step
+
+
+def convert(raw_dir: Path, out_dir: Path, full: bool = False) -> pl.DataFrame:
+    shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True)
+    rows = []
+    for batch in load(raw_dir, full).collect_batches(chunk_size=BATCH_ROWS):
+        rows.extend(step(row, out_dir) for row in batch.iter_rows(named=True))
+    return steps_frame(rows)
