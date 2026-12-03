@@ -247,24 +247,36 @@ Identifiers are assigned to nodes at random on every page during training. Other
 The \textbf{description head} generates free text about the page or about a single element, for example to answer a question about the page content or to summarise it. Because it reads the same encoded page as the selection head, such answers do not require encoding the page again.
 
 \subsection{Looping behaviour}\label{sec:looping}
-A looped transformer passes the hidden states through the same stack of layers several times. Let $f$ denote the stack of transformer layers. With $R$ loops the final hidden state is
+A looped transformer passes the hidden states through the same layers several times, which increases the depth of computation without adding parameters. % TODO cite: Dehghani et al., Universal Transformers (2019); Ouro paper
+I do not loop the whole model. The output of the last layer is shaped for the output head and differs from what the first layer expects, so feeding it back would be a large shift. Following \textit{retrofitted recurrence}, I split the layers into a \textit{prelude} $f_{\text{pre}}$, a looped \textit{block} $f_{\text{loop}}$ and a \textit{coda} $f_{\text{coda}}$, and loop only the middle block, whose inputs and outputs look alike: % TODO cite: McLeish et al., Teaching Pretrained Language Models to Think Deeper with Retrofitted Recurrence (NeurIPS 2025), arXiv:2511.07384
 \[
-    z^{(r)} = f\big(z^{(r-1)}\big), \quad r = 1, \dots, R,
+    z^{(0)} = f_{\text{pre}}(x), \qquad z^{(r)} = f_{\text{loop}}\big(z^{(r-1)}\big), \; r = 1, \dots, R, \qquad y = f_{\text{coda}}\big(z^{(R)}\big),
 \]
-where $z^{(0)}$ is the embedded input sequence. Looping increases the depth of computation without adding parameters, which suits a model that has to stay small. % TODO cite: Dehghani et al., Universal Transformers (2019); Ouro paper
-I use a fixed number of loops, $R = 2$, with no adaptive halting. \unsure{$R=2$ is the expected value from the design notes and depends on the chosen base model.} A model that was not pretrained with loops expects the output of its last layer to go to the output head, not back into its first layer, so looping has to be learned in post-training (Section~\ref{sec:post-training-looping}). This is done by the shared adapter, which is active in every loop.
+where $x$ is the embedded input sequence and $y$ the output passed to the heads. I use a fixed number of loops, $R = 2$, with no adaptive halting. A model that was not pretrained with loops must learn to accept the block's output as its input (Section~\ref{sec:post-training-looping}). This is done by the shared adapter, which is active in every loop. \unsure{Which layers form the prelude, block and coda.}
 
-Every loop computes its own keys and values for each token at each layer. In loop $r$, a token attends to the keys and values that the earlier tokens produced in the same loop $r$. The key--value cache therefore keeps a separate entry for every loop: for a sequence of $n$ tokens it stores
+Every loop computes its own keys and values for each token at each layer of the block. In loop $r$, a token attends to the keys and values that the earlier tokens produced in the same loop $r$. The key--value cache therefore keeps a separate entry for every loop: for a sequence of $n$ tokens it stores
 \[
-    2 \cdot R \cdot L \cdot n \cdot d_{kv}
+    2 \cdot \big(L_{\text{pre}} + R \cdot L_{\text{loop}} + L_{\text{coda}}\big) \cdot n \cdot d_{kv}
 \]
-numbers, where $L$ is the number of layers and $d_{kv}$ the size of keys and values in one layer. With $R = 2$ the cache is twice as large as in the same model without loops. In exchange, the stored page is complete in every loop: a task that reads the page in loop $r$ finds the page's own loop-$r$ keys and values, and nothing has to be recomputed.
+numbers, where $L_{\text{pre}}$, $L_{\text{loop}}$ and $L_{\text{coda}}$ are the numbers of layers in the prelude, block and coda, and $d_{kv}$ the size of keys and values in one layer. With $R = 2$, only the block's part of the cache doubles. In exchange, the stored page is complete in every loop: a task that reads the page in loop $r$ finds the page's own loop-$r$ keys and values, and nothing has to be recomputed.
 
 \unsure{Parts of the cache could be shared across loops to save memory. The authors of Ouro reportedly keep only the last loop's cache for generated tokens at almost no loss, while sharing it for the prompt costs more than ten points on GSM8K, and independent replications disagree. Sharing could be considered for the short generated outputs, but not for the page.} % TODO cite: Ouro paper; arXiv:2610.41825 (KV-cache error in looped LMs); Mixture-of-Recursions arXiv:2507.10524 (recursive KV sharing)
 
+\begin{center}
+\fbox{\begin{minipage}{0.95\textwidth}
+\textbf{[Note: possible alternatives to looping.]} Training a looped model may need a large amount of data. The following options also give the model more reasoning on difficult steps, with less data or less computation at inference:
+\begin{enumerate}
+    \item \textbf{Rationale as a training-only target.} During training, the model learns two outputs from the same encoded page: the action, and a short rationale written by a larger model. At inference only the action is generated, so the rationale costs nothing. The description head could learn the rationale while the selection head learns the action. Distilling Step-by-Step reports that a 770M model trained this way outperformed few-shot PaLM 540B with 80\% of the data. % TODO cite: Hsieh et al., Distilling Step-by-Step (Findings of ACL 2023), arXiv:2305.02301
+    \item \textbf{Chain of Draft.} When an explicit rationale is needed, the model writes only a few words per reasoning step. The authors report accuracy equal to or better than full chain-of-thought with as little as 7.6\% of its tokens, but a later study reports a sharp drop in accuracy on harder problems. It fits best as the compact format of a rationale generated only on uncertain steps. % TODO cite: Xu et al., Chain of Draft (2025), arXiv:2502.18600; arXiv:2604.21764 (drop on harder problems)
+    \item \textbf{Hidden chain of thought.} The model reasons in hidden states instead of text, so no reasoning tokens are written. Coconut feeds the last hidden state back as the next input, but needs a multi-stage curriculum built from chain-of-thought data. CODI trains in a single stage: one model, acting as teacher with an explicit chain of thought and as student with continuous thoughts, is aligned at the hidden state of the answer token. It reports matching explicit chain-of-thought on GSM8K at GPT-2 scale with 3.1 times fewer reasoning positions. Results of implicit reasoning on harder tasks are mixed. % TODO cite: Hao et al., Coconut (2024), arXiv:2412.06769; Shen et al., CODI (2025), arXiv:2502.21074; Deng et al., implicit CoT (2024), arXiv:2405.14838
+\end{enumerate}
+All three need rationales for the training steps, which can be generated by a larger model for the existing datasets without human annotation.
+\end{minipage}}
+\end{center}
+
 \subsection{Step-level memory}\label{sec:memory}
 Web tasks take several steps, and the agent must remember what it has already done, for example that it has already searched for a product. I keep this history in memory tokens, following the Recurrent Memory Transformer (RMT). % TODO cite: Bulatov et al., Recurrent Memory Transformer (NeurIPS 2022), arXiv:2207.06881
-Two groups of $m$ memory vectors are placed in the sequence. The read memory $M^{\text{read}}_t$ carries information from earlier steps. The write memory $M^{\text{write}}_t$ closes the sequence and can attend to everything in the current step, including the read memory, the page and the generated outputs. Its hidden states after the last loop $R$ become the read memory of the next step:
+Two groups of $m$ memory vectors are placed in the sequence. The read memory $M^{\text{read}}_t$ carries information from earlier steps. The write memory $M^{\text{write}}_t$ closes the sequence and can attend to everything in the current step, including the read memory, the page and the generated outputs. Both are processed with all adapters active, the shared and both task adapters, because the memory serves every task. Its hidden states after the last loop $R$ become the read memory of the next step:
 \[
     M^{\text{read}}_{t+1} = z^{(R)}\big|_{\text{write positions}},
 \]
@@ -322,7 +334,9 @@ where $a^*$ is the recorded action. The model is trained with cross-entropy on e
 where $\hat a$ is the predicted action, $n_{\text{extra}}$ the number of expansions beyond those on the oracle path and $\lambda > 0$ a penalty weight. The reward favours finding the target with as few expansions as possible. \unsure{RL algorithm (e.g.\ PPO or GRPO), the value of $\lambda$, and whether RL runs on replayed dataset pages or in a live browser. In a live browser the oracle path is unknown, so the penalty would apply to every expansion.}
 
 \subsection{Post-training looping behaviour}\label{sec:post-training-looping}
-If the base model was not pretrained with loops, its layers must learn to accept their own output as input. In this stage, the shared adapter is trained further while the model runs with $R$ loops, so that the looped model regains the quality of the original model. \unsure{Training objective, e.g.\ next-token prediction on general text, distillation from the unlooped model, or directly the action-prediction loss. This stage is skipped if the base model is natively looped, such as Ouro; the shared adapter is then still needed for positions and page representation.}
+If the base model was not pretrained with loops, the block must learn to accept its own output as input. In this stage, the shared adapter is trained further on general multilingual text with two losses: next-token prediction, and the KL divergence between the outputs of the looped model and of the same model without loops. Because the base weights are frozen, the unlooped model is available as a teacher at no cost, and the KL loss keeps the looped model at least as good as the original. The number of loops follows a curriculum: training starts with $R = 1$, which is the original model, and the share of samples with $R = 2$ grows over training, as in retrofitted recurrence. The stage succeeds if the looped model is better than the unlooped one on held-out text and on step accuracy; otherwise the loop does not pay for its cost.
+
+This stage is skipped if the base model is natively looped, such as Ouro; the shared adapter is then still needed for positions and page representation. \unsure{Amount of text: the published conversions of pretrained models into looped ones used billions of tokens while training more than one adapter, so the amount needed here is not known.}
 
 \subsection{Fine-tuning task-specific output heads}\label{sec:training-heads}
 The selection head is trained with cross-entropy on the recorded actions written in the action format of Section~\ref{sec:output-heads}. The same mask as at inference is applied during training, so the model never spends probability on invalid outputs. \unsure{Is the mask applied during training, or only at inference?}
@@ -332,10 +346,16 @@ The description head is trained on pairs of a page or element and a text describ
 \subsection{Fine-tuning task-specific low rank adapters}\label{sec:training-lora}
 The selection and description adapters are trained with the same losses as their heads. \unsure{Are adapters and heads trained jointly, or are the heads trained first with the adapters frozen? The order of the subsections suggests the latter.}
 
-The shared adapter stays trainable in this stage and receives the losses of both tasks, mixed in every batch. It thus learns a page representation that serves all tasks rather than one of them. \unsure{Mixing ratio of the task losses; whether the shared adapter also stays trainable during the memory stage.}
+The shared adapter stays trainable in this stage and receives the losses of both tasks, mixed in every batch. It thus learns a page representation that serves all tasks rather than one of them. \unsure{Mixing ratio of the task losses.}
 
 \subsection{Step-level memory post-training on multistep data}\label{sec:training-memory}
-Single steps do not teach the memory anything, because there is nothing to remember. In this stage the model processes whole tasks step by step, and the write memory of each step is passed to the next as its read memory (Section~\ref{sec:memory}). The loss is the sum of the action losses over all steps, and gradients flow back through the memory across steps, as in RMT. To limit memory use, gradients are propagated back over at most a fixed number of steps. \unsure{Number of steps for backpropagation; whether the RMT curriculum of gradually increasing the number of steps is used.}
+Single steps do not teach the memory anything, because there is nothing to remember. In this stage the model processes whole tasks step by step, and the write memory of each step is passed to the next as its read memory (Section~\ref{sec:memory}). The next page is always the recorded one, regardless of the predicted action (teacher forcing). The loss is the sum of the action losses over all steps, and gradients flow back through the memory across steps, as in RMT, over at most the last $k$ steps.
+
+Following the follow-up work on RMT, the task length grows over training in stages, and within a stage that allows up to $n$ steps the length of each sample is drawn at random from 1 to $n$. % TODO cite: Bulatov et al., Scaling Transformer to 1M tokens and beyond with RMT (2023); Kuratov et al., BABILong (2024)
+
+The shared adapter is frozen in this stage. The page comes before the memory, so its encoding does not depend on the memory and can be computed once for every page in the dataset. Backpropagation through the steps then passes only through the memory and output tokens, which keeps training across many steps affordable.
+
+Many steps can be solved from the instruction and the current page alone, so the model may learn to ignore the memory. To check this, the memory is replaced by its initial value at evaluation; if accuracy does not drop, the memory is unused.
 
 \subsection{Act/escalate classifier training}\label{sec:training-escalate}
 The classifier learns to recognise \textit{risky actions}: actions that the agent should not take without the user's approval. I label as risky the steps in the training data that confirm a payment, log in or enter credentials, submit personal data, or perform an action that cannot be undone, such as deleting an account or sending a message. All other steps are labelled as safe. The classifier is trained with binary cross-entropy on these labels while the rest of the model is frozen. Risky steps are rare, so they are weighted up in the loss. \unsure{How the labels are produced (manual annotation, keyword rules or labelling by a larger model) and how the threshold $\theta$ is chosen, e.g.\ to reach a target recall on a validation set.}
@@ -373,23 +393,23 @@ Compression is applied after training, in four steps:
 \unsure{Which training stages and data the recovery training repeats.} % TODO cite: Dettmers et al., QLoRA (2023), for training adapters on a 4-bit base
 
 \section{Parameters}\label{sec:parameters}
-Tables~\ref{tab:params-data} to~\ref{tab:params-training} list all parameters of the method. Values marked \unsure{open} are not decided yet. Values derived from the base model are fixed once the base model is chosen.
+Tables~\ref{tab:params-data} to~\ref{tab:params-training} list all parameters of the method. Values marked $^\dagger$ are recommended starting values, not yet tuned; they follow the cited works or common practice and are to be validated. Values marked \unsure{open} have no recommendation yet. Values derived from the base model are fixed once the base model is chosen.
 
 \begin{table}[h!]
     \centering
     \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
         \hline \hline
-        Viewport & $1280 \times 800$ px & \ref{sec:snapshot} \\
-        Locale, time zone & \texttt{en-US}, \texttt{Europe/Bratislava} & \ref{sec:snapshot} \\
-        Page load event, timeout & \texttt{load}, 60~s & \ref{sec:snapshot} \\
-        Network idle wait & at most 3~s & \ref{sec:snapshot} \\
-        Additional render wait & 1.5~s & \ref{sec:snapshot} \\
-        Computed styles captured & \texttt{display}, \texttt{visibility}, \texttt{opacity}, \texttt{cursor}, \texttt{background-image} & \ref{sec:snapshot} \\
-        Maximum attribute length & 120 characters & \ref{sec:pruning-rules} \\
-        Merge nested interactive elements & yes, unless the child is interactive on its own & \ref{sec:pruning-rules} \\
-        Levels shown at the start of a step & function of the number of elements, \unsure{open} & \ref{sec:traversal} \\
-        Maximum expansions per step & \unsure{open} & \ref{sec:traversal} \\
+        Viewport & $1280 \times 800$ px & \ref{sec:snapshot} \
+        Locale, time zone & \texttt{en-US}, \texttt{Europe/Bratislava} & \ref{sec:snapshot} \
+        Page load event, timeout & \texttt{load}, 60~s & \ref{sec:snapshot} \
+        Network idle wait & at most 3~s & \ref{sec:snapshot} \
+        Additional render wait & 1.5~s & \ref{sec:snapshot} \
+        Computed styles captured & \texttt{display}, \texttt{visibility}, \texttt{opacity}, \texttt{cursor}, \texttt{background-image} & \ref{sec:snapshot} \
+        Maximum attribute length & 120 characters & \ref{sec:pruning-rules} \
+        Merge nested interactive elements & yes, unless the child is interactive on its own & \ref{sec:pruning-rules} \
+        Levels shown at the start of a step & function of the number of elements, \unsure{open} & \ref{sec:traversal} \
+        Maximum expansions per step & 4$^\dagger$ & \ref{sec:traversal} \
     \end{tabular}
     \caption{Parameters of page capture, pruning and traversal.}
     \label{tab:params-data}
@@ -398,19 +418,19 @@ Tables~\ref{tab:params-data} to~\ref{tab:params-training} list all parameters of
 \begin{table}[h!]
     \centering
     \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
         \hline \hline
-        Node representation & vector or token variant, \unsure{open} & \ref{sec:node-embedding} \\
-        Text embedding model & \texttt{nomic-embed-text-v1.5}, \unsure{to confirm} & \ref{sec:text-embedding} \\
-        Image embedding model & \texttt{nomic-embed-vision-v1.5} & \ref{sec:image-embedding} \\
-        Embedding size $d_e$ & 768 & \ref{sec:projector} \\
-        Crop resolution & encoder input resolution & \ref{sec:image-embedding} \\
-        Projector & \unsure{open} (linear, MLP or Q-Former) & \ref{sec:projector} \\
-        Combination of text and image & \unsure{open} (sum or concatenation) & \ref{sec:projector} \\
-        Text length below which an image is embedded, $\ell_{\min}$ & \unsure{open} & \ref{sec:image-embedding} \\
-        Modality dropout $p_{\text{img}}$, $p_{\text{txt}}$ & \unsure{open} & \ref{sec:modality-dropout} \\
-        Point of the box used as position & \unsure{open} (centre or corner) & \ref{sec:positional-embedding} \\
-        Position grid resolution & \unsure{open} & \ref{sec:positional-embedding} \\
+        Node representation & vector variant first$^\dagger$ (fewer positions), token variant second & \ref{sec:node-embedding} \
+        Text embedding model & \texttt{nomic-embed-text-v1.5}, \unsure{to confirm} & \ref{sec:text-embedding} \
+        Image embedding model & \texttt{nomic-embed-vision-v1.5} & \ref{sec:image-embedding} \
+        Embedding size $d_e$ & 768 & \ref{sec:projector} \
+        Crop resolution & encoder input resolution & \ref{sec:image-embedding} \
+        Projector & two-layer MLP with GELU$^\dagger$, as in LLaVA-1.5 & \ref{sec:projector} \
+        Combination of text and image & sum$^\dagger$ (handles a missing image without padding) & \ref{sec:projector} \
+        Text length below which an image is embedded, $\ell_{\min}$ & 3 characters$^\dagger$ & \ref{sec:image-embedding} \
+        Modality dropout $p_{\text{img}}$, $p_{\text{txt}}$ & 0.2, 0.1$^\dagger$ & \ref{sec:modality-dropout} \
+        Point of the box used as position & centre$^\dagger$ & \ref{sec:positional-embedding} \
+        Position grid resolution & 8~px per unit$^\dagger$ ($160 \times 100$ grid; smaller than most icons) & \ref{sec:positional-embedding} \
     \end{tabular}
     \caption{Parameters of node embedding.}
     \label{tab:params-embedding}
@@ -419,21 +439,22 @@ Tables~\ref{tab:params-data} to~\ref{tab:params-training} list all parameters of
 \begin{table}[h!]
     \centering
     \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
         \hline \hline
-        Base model & \unsure{open} & \ref{sec:base-model} \\
-        Hidden size $d$, layers $L$, key--value size $d_{kv}$ & from the base model & \ref{sec:base-model} \\
-        Number of loops $R$ & 2, \unsure{to confirm} & \ref{sec:looping} \\
-        Adaptive halting & none & \ref{sec:looping} \\
-        Key--value cache & separate per loop & \ref{sec:looping} \\
-        Number of memory tokens $m$ & \unsure{open} & \ref{sec:memory} \\
-        Number of node identifiers $K$ & \unsure{open} & \ref{sec:output-heads} \\
-        Shared adapter: rank, $\alpha$, target matrices & \unsure{open}; at least query and key projections & \ref{sec:lora} \\
-        Task adapters (aLoRA): rank, $\alpha$, target matrices & \unsure{open}; rank about 32 recommended by the aLoRA authors & \ref{sec:lora} \\
-        Invocation sequences of task adapters & \unsure{open} & \ref{sec:lora} \\
-        Output head initialisation & \unsure{open} & \ref{sec:output-heads} \\
-        Escalation classifier & \unsure{open}; reads last-loop keys and values & \ref{sec:act-escalate} \\
-        Escalation threshold $\theta$ & \unsure{open} & \ref{sec:act-escalate} \\
+        Base model & \unsure{open} & \ref{sec:base-model} \
+        Hidden size $d$, key--value size $d_{kv}$ & from the base model & \ref{sec:base-model} \
+        Prelude, block, coda & first and last quarter of the layers as prelude and coda, the middle half looped$^\dagger$ & \ref{sec:looping} \
+        Number of loops $R$ & 2 & \ref{sec:looping} \
+        Adaptive halting & none & \ref{sec:looping} \
+        Key--value cache & separate per loop & \ref{sec:looping} \
+        Number of memory tokens $m$ & 16$^\dagger$ & \ref{sec:memory} \
+        Number of node identifiers $K$ & 512$^\dagger$ & \ref{sec:output-heads} \
+        Shared adapter: rank, $\alpha$, target matrices & 16, 32, all attention and MLP projections$^\dagger$ & \ref{sec:lora} \
+        Task adapters (aLoRA): rank, $\alpha$, target matrices & 32, 64, attention projections$^\dagger$; rank as used by the aLoRA authors & \ref{sec:lora} \
+        Invocation sequences of task adapters & one reserved token per task$^\dagger$ & \ref{sec:lora} \
+        Output head initialisation & copy of the base model's output layer$^\dagger$ & \ref{sec:output-heads} \
+        Escalation classifier & logistic regression on mean-pooled keys and values of the last layer in the last loop$^\dagger$ & \ref{sec:act-escalate} \
+        Escalation threshold $\theta$ & set for a recall of 0.95 on risky validation steps$^\dagger$ & \ref{sec:act-escalate} \
     \end{tabular}
     \caption{Parameters of the decoder.}
     \label{tab:params-decoder}
@@ -442,20 +463,23 @@ Tables~\ref{tab:params-data} to~\ref{tab:params-training} list all parameters of
 \begin{table}[h!]
     \centering
     \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
         \hline \hline
-        Training datasets & Mind2Web, WebChain, WebLINX & \ref{sec:training-data} \\
-        Alignment objectives and their ratio & \unsure{open} & \ref{sec:training-alignment} \\
-        RL algorithm & \unsure{open} & \ref{sec:training-exploration} \\
-        Expansion penalty $\lambda$ & \unsure{open} & \ref{sec:training-exploration} \\
-        Looping objective & \unsure{open} & \ref{sec:post-training-looping} \\
-        Mixing ratio of task losses & \unsure{open} & \ref{sec:training-lora} \\
-        Steps of backpropagation through memory & \unsure{open} & \ref{sec:training-memory} \\
-        Weight of risky steps in the escalation loss & \unsure{open} & \ref{sec:training-escalate} \\
-        Learning rate, batch size, epochs, optimizer per stage & \unsure{open} & \ref{sec:training} \\
-        Pruning criterion and ratio & \unsure{open}; structured & \ref{sec:model-pruning} \\
-        Quantization & 4-bit weights, method \unsure{open} & \ref{sec:quantization} \\
-        Hardware & \unsure{open} & \ref{sec:implementation} \\
+        Training datasets & Mind2Web, WebChain, WebLINX & \ref{sec:training-data} \
+        Alignment objectives and their ratio & node reconstruction and spatial questions, 1:1$^\dagger$ & \ref{sec:training-alignment} \
+        RL algorithm & GRPO$^\dagger$ (no value model, small memory footprint) & \ref{sec:training-exploration} \
+        Expansion penalty $\lambda$ & 0.05$^\dagger$ & \ref{sec:training-exploration} \
+        Looping objective & next-token prediction and KL to the unlooped model, 1:1$^\dagger$ & \ref{sec:post-training-looping} \
+        Mixing ratio of task losses & selection to description 3:1$^\dagger$ & \ref{sec:training-lora} \
+        Steps of backpropagation through memory $k$ & 4$^\dagger$, the largest value used in RMT & \ref{sec:training-memory} \
+        Task-length curriculum & 1, 2, 4, 8 steps$^\dagger$ & \ref{sec:training-memory} \
+        Weight of risky steps in the escalation loss & inverse class frequency$^\dagger$ & \ref{sec:training-escalate} \
+        Optimizer & AdamW$^\dagger$ & \ref{sec:training} \
+        Learning rate & $10^{-3}$ for the projector and identifier vectors, $2 \cdot 10^{-4}$ for adapters$^\dagger$ & \ref{sec:training} \
+        Batch size, epochs per stage & \unsure{open} & \ref{sec:training} \
+        Pruning criterion and ratio & activation-based importance, 20\% of units$^\dagger$; structured & \ref{sec:model-pruning} \
+        Quantization & 4-bit weights, NF4$^\dagger$ (allows QLoRA-style recovery training) & \ref{sec:quantization} \
+        Hardware & \unsure{open} & \ref{sec:implementation} \
     \end{tabular}
     \caption{Parameters of training and compression.}
     \label{tab:params-training}

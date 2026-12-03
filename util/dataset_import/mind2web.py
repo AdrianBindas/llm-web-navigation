@@ -208,7 +208,7 @@ def convert(raw_dir: Path, out_dir: Path) -> tuple[int, int]:
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     trajectories: dict[str, dict] = {}
-    for parquet_path in sorted((raw_dir / "data").glob("test_*.parquet")):
+    for parquet_path in sorted((raw_dir / "data").glob("*.parquet")):
         split_type = parquet_path.name.split("-")[0]
         logger.info("Reading %s", parquet_path.name)
         for batch in pq.ParquetFile(parquet_path).iter_batches(batch_size=16):

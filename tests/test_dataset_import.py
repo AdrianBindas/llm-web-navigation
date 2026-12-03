@@ -2,10 +2,11 @@ import json
 
 import pytest
 from bs4 import BeautifulSoup
-from dataset_import import weblinx
+from dataset_import import aguvis, weblinx
 from dataset_import.common import base_website, ground_truth, step_records, write_views
 from dataset_import.webchain import (
     assign_missing_ids,
+    assistant_turns,
     bbox_corners_to_xywh,
     opened_url,
     process_page,
@@ -93,6 +94,21 @@ def test_step_records_carry_trajectory_fields():
     record = step_records(_trajectory([_step(0)]))[0]
     assert record["id"] == "t/000"
     assert record["query"] == "q" and record["tags"] == ["x"]
+    assert record["rationale"] is None
+
+
+def test_webchain_assistant_turns_in_order():
+    segments = [{"type": "special_token", "text": "user\n"}, {"type": "text", "text": "task"},
+                {"type": "special_token", "text": "assistant\n"}, {"type": "text", "text": "<gui_think>a</gui_think>"},
+                {"type": "image"},
+                {"type": "special_token", "text": "assistant\n"}, {"type": "text", "text": "<gui_think>b</gui_think>"}]
+    assert assistant_turns(segments) == ["<gui_think>a</gui_think>", "<gui_think>b</gui_think>"]
+
+
+def test_aguvis_rationale_is_observation_and_thought():
+    text = "Observation: A form is open.\nThought: I need the date field.\nAction: Click 'Date'.\n"
+    assert aguvis.parse_rationale(text) == "A form is open.\nI need the date field."
+    assert aguvis.parse_rationale("Action: Click 'Date'.") is None
 
 
 def test_single_turn_selects_trainable_steps(tmp_path):

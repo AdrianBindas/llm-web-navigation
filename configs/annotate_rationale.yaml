@@ -1,0 +1,44 @@
+# Adds a rationale for the ground-truth action to every single-turn step.
+#
+#   uv run run-experiment --config-name annotate_rationale
+#   uv run run-experiment --config-name annotate_rationale args.dataset_dir=data/datasets/webchain args.limit=20
+#
+# Local OpenAI-compatible server (vLLM, Ollama, LM Studio):
+#   annotator.base_url=http://localhost:8000/v1/chat/completions annotator.api_key_env=null annotator.model=<name>
+#
+# Without W&B: run_args.tracker=null
+
+build_order:
+  - run_args
+  - args
+  - annotator
+
+args:
+  dataset_dir: data/datasets/weblinx
+  input_file: single_turn.jsonl
+  output_path: ${args.dataset_dir}/single_turn_rationale.jsonl
+  limit: null
+  workers: 4
+  include_screenshot: true
+  max_element_chars: 2000
+
+run_args:
+  project_name: llm-web-navigation
+  experiment_name: annotate_rationale
+  description: Annotate single-turn steps with a rationale for the ground-truth action.
+  experiment_class:
+    _target_: hydra.utils.get_class
+    path: rationale_annotation.RationaleAnnotationExperiment
+  tracker:
+    _target_: run_experiment.WandbTracker
+    project_name: ${run_args.project_name}
+    experiment_name: ${run_args.experiment_name}
+    description: ${run_args.description}
+
+annotator:
+  _target_: rationale_annotation.ChatAnnotator
+  model: qwen/qwen3.8-flash
+  base_url: https://openrouter.ai/api/v1/chat/completions
+  api_key_env: OPENROUTER_API
+  temperature: 0.0
+  max_tokens: 1024
