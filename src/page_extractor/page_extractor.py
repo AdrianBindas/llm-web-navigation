@@ -6,7 +6,8 @@ from pathlib import Path
 from bs4 import NavigableString, Tag
 from PIL import Image, ImageDraw
 
-from .browser_session import BrowserSession
+from browser.browser_session import BrowserSession
+
 from .constants import (
     COMPUTED_STYLE_KEYS,
     OUTPUT_DIR,

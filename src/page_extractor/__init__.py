@@ -2,7 +2,6 @@
 or from a stored DOM snapshot, HTML and/or AX tree."""
 
 from . import constants
-from .browser_session import BrowserSession
 from .html_builder import HtmlBuilder
 from .labels import informativeness, interactibility, visibility
 from .modification_rules import (
@@ -23,7 +22,6 @@ from .page_tree import PageTree
 from .snapshot_parser import SnapshotParser
 
 __all__ = [
-    "BrowserSession",
     "ExtractionResult",
     "HtmlBuilder",
     "KeepAttrs",

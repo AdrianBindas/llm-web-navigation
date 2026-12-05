@@ -2,6 +2,10 @@
 
 from pathlib import Path
 
+# The snapshot is captured by the browser module; read it with the same style
+# keys and viewport.
+from browser.constants import COMPUTED_STYLE_KEYS, VIEWPORT  # noqa: F401
+
 # Repo root, resolved from this file's location (src/page_extractor/constants.py),
 # so output paths do not depend on the current working directory.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -9,21 +13,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Default output locations, anchored to the project root.
 OUTPUT_DIR = PROJECT_ROOT
 IMAGES_DIR = PROJECT_ROOT / "images"
-
-DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/124.0.0.0 Safari/537.36"
-)
-
-# --- Parser-level constants ------------------------------------------------
-# These describe how to read the snapshot, not what to filter.
-
-# Computed styles requested from the snapshot. Must match the set passed to
-# DOMSnapshot.captureSnapshot. The styles map is resolved by key name.
-COMPUTED_STYLE_KEYS = ["display", "visibility", "opacity", "cursor", "background-image"]
-
-VIEWPORT = {"width": 1280, "height": 800}
 
 # CDP DOM node type constants.
 ELEMENT_NODE = 1

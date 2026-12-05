@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Browser test page</title>
+<style>
+  body { margin: 0; height: 3000px; font: 16px sans-serif; }
+  .box { position: absolute; left: 10px; width: 200px; height: 30px; margin: 0; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<!-- Every element is 200x30 at x=10, so its center is (110, top + 15).
+     Each handled event writes what happened into the URL hash. -->
+<button id="click" class="box" style="top: 10px">click</button>
+<button id="double" class="box" style="top: 50px">double</button>
+<button id="right" class="box" style="top: 90px">right</button>
+<div id="hover" class="box" style="top: 130px">hover</div>
+<input id="name" class="box" style="top: 170px" value="old">
+<select id="color" class="box" style="top: 210px"><option>Red</option><option>Green</option></select>
+<p id="quote" class="box" style="top: 250px">copy <b>this</b> text</p>
+<div id="drag" class="box" style="top: 290px">drag</div>
+<button id="confirm" class="box" style="top: 330px">confirm</button>
+<script>
+  // replaceState neither scrolls to a matching id nor adds history.
+  const report = (what) => history.replaceState(null, "", "#" + what);
+  const on = (id, event, handler) => document.getElementById(id).addEventListener(event, handler);
+  on("click", "click", () => report("clicked"));
+  on("double", "dblclick", () => report("double"));
+  on("right", "contextmenu", (e) => { e.preventDefault(); report("right"); });
+  on("hover", "mouseenter", () => report("hovered"));
+  on("name", "input", (e) => report("typed-" + e.target.value));
+  on("name", "keydown", (e) => { if (e.key === "Enter") report("key-Enter"); });
+  on("color", "change", (e) => report("selected-" + e.target.value));
+  on("confirm", "click", () => report("confirm-" + confirm("Sure?")));
+  document.addEventListener("copy", () => report("copied-" + getSelection().toString()));
+  let dragStart = null;
+  on("drag", "mousedown", (e) => { dragStart = e.clientX; });
+  document.addEventListener("mouseup", (e) => { if (dragStart !== null) report("dragged-" + (e.clientX - dragStart)); });
+  window.addEventListener("scroll", () => report("scrolled-" + window.scrollY));
+</script>
+</body>
+</html>
