@@ -13,39 +13,24 @@ from .constants import (
     VIEWPORT,
 )
 from .html_builder import HtmlBuilder
-from .modification_rules import (
-    CleanEmpty,
-    CollapseWrappers,
-    CompactInteractible,
-    KeepAttrs,
-    MarkInteractible,
-    StripTags,
-    UnwrapHidden,
-    UnwrapUnkept,
-)
-from .snapshot_parser import SnapshotParser
+from .modification_rules import KeepAttrs, MarkInteractible, RemoveInvisible, UnwrapUninformative
+from .page_sources import load_page
+from .page_tree import PageTree
 
 logger = logging.getLogger(__name__)
 
 
 def default_rules():
     """
-    Build the default ordered rule list. Order matters: strip unwanted tags,
-    unwrap hidden, unwrap non-qualifying wrappers, collapse redundant wrappers,
-    drop leftover empties, then restrict/truncate attributes last. Structural
-    rules run while the builder's data-node-id scaffolding is still present;
-    KeepAttrs runs last and removes it (data-node-id is not in the keep set),
-    so no separate scaffolding-strip rule is needed. Each rule bakes in its own
-    default data sets; callers may reorder, remove, append, or replace rules.
+    Build the default ordered rule list: remove subtrees in which nothing is
+    visible, unwrap elements that are neither interactible nor informative,
+    mark interactible elements, then restrict attributes. KeepAttrs keeps
+    data-node-id, so every output element maps back to its input node.
     """
     return [
-        StripTags(),
-        UnwrapHidden(),
-        UnwrapUnkept(),
+        RemoveInvisible(),
+        UnwrapUninformative(),
         MarkInteractible(),
-        CollapseWrappers(),
-        CompactInteractible(compact_nested=True),
-        CleanEmpty(),
         KeepAttrs(),
     ]
 
@@ -209,7 +194,7 @@ class OutputWriter:
 class ExtractionResult:
     """Bundle of everything produced by a PageExtractor run."""
     snapshot: dict
-    parser: SnapshotParser
+    parser: PageTree
     soup: object
     html: str
     boxes: list
@@ -218,10 +203,10 @@ class ExtractionResult:
 
 class PageExtractor:
     """
-    Orchestrates the full pipeline: open browser -> capture snapshot + screenshot
-    -> parse -> build full tree -> apply filter rules -> write output + annotate.
-    Every stage is customizable: pass a rule list, an OutputConfig, or browser
-    kwargs.
+    Orchestrates the full pipeline: page sources (a live browser capture, or a
+    stored DOM snapshot, HTML and/or AX tree) -> page tree -> full soup ->
+    filter rules -> output + annotated screenshot. Every stage is customizable:
+    pass a rule list, an OutputConfig, or browser kwargs.
     """
 
     def __init__(self, rules=None, output_config=None, browser_kwargs=None,
@@ -232,14 +217,12 @@ class PageExtractor:
         self.viewport = viewport or dict(VIEWPORT)
         self.computed_style_keys = computed_style_keys or list(COMPUTED_STYLE_KEYS)
 
-    def parse(self, snapshot):
-        return SnapshotParser(snapshot, self.viewport, self.computed_style_keys)
-
     def build_soup(self, parser):
         soup = HtmlBuilder(parser).to_soup()
         return apply_rules(soup, parser, self.rules)
 
     def run(self, url):
+        """Open url in a browser and extract the captured DOM snapshot."""
         with BrowserSession(
             viewport=self.viewport,
             computed_style_keys=self.computed_style_keys,
@@ -248,19 +231,32 @@ class PageExtractor:
             session.open(url)
             screenshot_bytes = session.screenshot()
             snapshot = session.capture_snapshot()
+        return self.extract(dom=snapshot, screenshot=screenshot_bytes, viewport=self.viewport)
 
-        parser = self.parse(snapshot)
+    def extract(self, dom=None, html=None, ax=None, screenshot=None, viewport=None):
+        """
+        Extract a page from any combination of a DOM snapshot, HTML and an AX
+        tree (see page_sources.load_page). The viewport is the given one, else
+        the screenshot size (image bytes), else self.viewport.
+        """
+        if viewport is None and screenshot is not None:
+            with Image.open(io.BytesIO(screenshot)) as image:
+                viewport = {"width": image.width, "height": image.height}
+        parser = load_page(dom=dom, html=html, ax=ax, viewport=viewport or self.viewport,
+                           computed_style_keys=self.computed_style_keys)
         soup = self.build_soup(parser)
-        html = self.output.write_html(soup)
+        html_text = self.output.write_html(soup)
         boxes = self.output.extract_boxes(soup)
         logger.info("Found %d bounding boxes.", len(boxes))
-        annotated = self.output.save_annotated(screenshot_bytes, soup)
+        annotated = None
+        if screenshot is not None:
+            annotated = self.output.save_annotated(screenshot, soup)
 
         return ExtractionResult(
-            snapshot=snapshot,
+            snapshot=dom,
             parser=parser,
             soup=soup,
-            html=html,
+            html=html_text,
             boxes=boxes,
             annotated_image=annotated,
         )

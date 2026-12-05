@@ -8,16 +8,17 @@ can be exercised without a browser.
 import pytest
 
 from page_extractor import (
-    CleanEmpty,
     HtmlBuilder,
     KeepAttrs,
     OutputConfig,
     OutputWriter,
+    RemoveInvisible,
     Rule,
     SnapshotParser,
-    StripTags,
-    UnwrapHidden,
-    UnwrapUnkept,
+    UnwrapUninformative,
+    informativeness,
+    interactibility,
+    visibility,
 )
 from page_extractor.constants import MAX_ATTR_LEN
 from page_extractor.page_extractor import apply_rules, default_rules
@@ -44,8 +45,8 @@ def test_styles_map_built_without_computed_styles_key(make_snapshot):
     assert parser.styles_map[2]["cursor"] == "pointer"
     assert parser.is_style_hidden(1) is True
     assert parser.is_style_hidden(2) is False
-    assert parser.is_visible(1) is False   # display:none
-    assert parser.is_visible(2) is True
+    assert visibility(parser, 1) is False   # display:none
+    assert visibility(parser, 2) is True
 
 
 def test_parser_is_structural_only():
@@ -54,34 +55,51 @@ def test_parser_is_structural_only():
     assert not hasattr(SnapshotParser, "has_direct_content")
 
 
-# --- UnwrapUnkept (owns interactible / content) ----------------------------
+# --- Labels on a DOM snapshot ----------------------------------------------
+
+
+LABELLED_PAGE = [
+    DOCUMENT,
+    {"name": "button", "type": 1, "parent": 0},                                  # 1
+    {"name": "div", "type": 1, "parent": 0, "attrs": [("role", "button")]},      # 2
+    {"name": "div", "type": 1, "parent": 0, "styles": {"cursor": "pointer"}},    # 3
+    {"name": "span", "type": 1, "parent": 3, "styles": {"cursor": "pointer"}},   # 4 inherited cursor
+    {"name": "img", "type": 1, "parent": 0, "attrs": [("src", "a.png")]},        # 5
+    {"name": "div", "type": 1, "parent": 0},                                     # 6 plain
+    {"name": "div", "type": 1, "parent": 0, "attrs": [("aria-hidden", "true")]},  # 7
+    {"name": "#text", "type": 3, "parent": 7, "value": "decor"},                 # 8
+    {"name": "ul", "type": 1, "parent": 0},                                      # 9
+    {"name": "div", "type": 1, "parent": 0, "attrs": [("tabindex", "0")]},       # 10
+    {"name": "div", "type": 1, "parent": 0},                                     # 11 off screen
+    {"name": "svg", "type": 1, "parent": 0, "attrs": [("aria-label", "Close")]},  # 12
+    {"name": "path", "type": 1, "parent": 12},                                   # 13
+]
 
 
 @pytest.mark.parametrize(
-    "node_id, predicate, expected",
+    "node, label, expected",
     [
-        (1, "is_interactible", True),    # button tag
-        (2, "is_interactible", True),    # role=button
-        (3, "is_interactible", True),    # cursor:pointer
-        (4, "has_direct_content", True),  # img
-        (5, "is_interactible", False),   # plain div
-        (5, "has_direct_content", False),
+        (1, interactibility, True),     # control tag
+        (2, interactibility, True),     # role=button
+        (3, interactibility, True),     # pointer cursor starts here
+        (4, interactibility, False),    # pointer cursor inherited from the parent
+        (6, interactibility, False),    # DOM records handlers and cursors
+        (10, interactibility, True),    # tabindex=0
+        (13, interactibility, False),   # part of an svg drawing
+        (5, informativeness, True),     # media
+        (6, informativeness, False),
+        (7, informativeness, False),    # aria-hidden, despite its text
+        (9, informativeness, True),     # list structure
+        (12, informativeness, True),    # labelled svg
+        (13, informativeness, False),
+        (6, visibility, True),
+        (11, visibility, False),        # box outside the viewport
     ],
 )
-def test_unwrap_unkept_predicates(make_snapshot, node_id, predicate, expected):
-    rule = UnwrapUnkept()
-    spec = [
-        DOCUMENT,
-        {"name": "button", "type": 1, "parent": 0},
-        {"name": "div", "type": 1, "parent": 0, "attrs": [("role", "button")]},
-        {"name": "div", "type": 1, "parent": 0, "styles": {"cursor": "pointer"}},
-        {"name": "img", "type": 1, "parent": 0, "attrs": [("src", "a.png")]},
-        {"name": "div", "type": 1, "parent": 0},  # plain -> not kept
-    ]
-    snap = make_snapshot(spec, {i: (0, 10 * i, 40, 10) for i in (1, 2, 3, 4, 5)})
-    parser = SnapshotParser(snap)
-    assert getattr(rule, predicate)(parser, node_id) is expected
-
+def test_dom_labels(make_snapshot, node, label, expected):
+    layout = {i: (0, 10 * i, 40, 10) for i in range(1, 14)}
+    layout[11] = (0, 5000, 40, 10)
+    assert label(SnapshotParser(make_snapshot(LABELLED_PAGE, layout)), node) is expected
 
 # --- Full pipeline ---------------------------------------------------------
 
@@ -167,14 +185,26 @@ def test_extended_keep_tags_and_roles(make_snapshot, filtered_soup, boxes_of, bo
     assert (box in boxes) is kept
 
 
-def test_no_internal_scaffolding_leaks(make_snapshot, filtered_soup):
+def test_every_output_element_keeps_its_node_id(make_snapshot, filtered_soup):
     spec = [
         DOCUMENT,
         {"name": "button", "type": 1, "parent": 0},
         {"name": "#text", "type": 3, "parent": 1, "value": "Go"},
     ]
-    soup, _ = filtered_soup(make_snapshot(spec, {1: (0, 0, 40, 10)}))
-    assert "data-node-id" not in str(soup)
+    soup, _ = filtered_soup(make_snapshot(spec, {1: (0, 0, 40, 10), 2: (2, 2, 20, 8)}))
+    assert [t.get("data-node-id") for t in soup.find_all(True)] == ["1"]
+
+
+def test_node_ids_are_backend_node_ids(make_snapshot, filtered_soup):
+    spec = [
+        DOCUMENT,
+        {"name": "button", "type": 1, "parent": 0},
+        {"name": "#text", "type": 3, "parent": 1, "value": "Go"},
+    ]
+    snap = make_snapshot(spec, {1: (0, 0, 40, 10), 2: (2, 2, 20, 8)})
+    snap["documents"][0]["nodes"]["backendNodeId"] = [5, 17, 18]
+    soup, _ = filtered_soup(snap)
+    assert soup.find("button")["data-node-id"] == "17"
 
 
 # --- Custom rule injection -------------------------------------------------
@@ -194,8 +224,7 @@ def test_custom_rule_injection(make_snapshot, filtered_soup):
     ]
     snap = make_snapshot(spec, {1: (0, 0, 40, 10)})
     rules = [
-        StripTags(), UnwrapHidden(), UnwrapUnkept(),
-        DropButtons(), CleanEmpty(), KeepAttrs(),
+        RemoveInvisible(), UnwrapUninformative(), DropButtons(), KeepAttrs(),
     ]
     soup, _ = filtered_soup(snap, rules)
     assert "button" not in [t.name for t in soup.find_all(True)]
@@ -265,201 +294,96 @@ def test_hidden_text_with_bounds_dropped(make_snapshot):
     assert "tooltip" not in soup.get_text()
 
 
-# --- Collapse wrappers -----------------------------------------------------
+# --- Filtering ---------------------------------------------------------------
 
 
-def test_collapse_merges_plain_wrapper(make_snapshot):
-    # div > span(text): both non-interactible -> collapse to the inner text span.
+def prune(make_snapshot, spec, layout):
+    parser = SnapshotParser(make_snapshot(spec, layout))
+    return apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+
+
+def test_plain_wrapper_is_unwrapped(make_snapshot):
     spec = [
         DOCUMENT,
         {"name": "div", "type": 1, "parent": 0},
         {"name": "span", "type": 1, "parent": 1},
         {"name": "#text", "type": 3, "parent": 2, "value": "label"},
     ]
-    snap = make_snapshot(spec, {1: (0, 0, 30, 20), 2: (2, 2, 26, 16), 3: (2, 2, 26, 16)})
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    # The outer div is gone; the text remains positioned.
-    assert "label" in soup.get_text()
+    soup = prune(make_snapshot, spec, {1: (0, 0, 30, 20), 2: (2, 2, 26, 16), 3: (2, 2, 26, 16)})
     assert soup.find_all("div") == []
+    assert soup.find("span").get_text() == "label"
 
 
-def test_collapse_preserves_clickable_and_text(make_snapshot):
-    # a(clickable) > span(text): must NOT collapse; keep both distinct.
+def test_link_keeps_its_text(make_snapshot):
     spec = [
         DOCUMENT,
         {"name": "a", "type": 1, "parent": 0, "attrs": [("href", "/x")]},
         {"name": "span", "type": 1, "parent": 1},
         {"name": "#text", "type": 3, "parent": 2, "value": "go"},
     ]
-    snap = make_snapshot(spec, {1: (0, 0, 40, 20), 2: (2, 2, 36, 16), 3: (2, 2, 36, 16)})
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    soup = prune(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (2, 2, 36, 16), 3: (2, 2, 36, 16)})
     a = soup.find("a")
-    assert a is not None
     assert a.get("href") == "/x"
-    # The text-carrying span stays nested inside the anchor.
     assert a.find(string="go") is not None
 
 
-def test_collapse_never_removes_interactible_parent(make_snapshot):
-    # a(clickable) > button(clickable) > text: both are interactible. The
-    # anchor must NOT be removed and no interactible bounds may change, even
-    # though it is a single-child wrapper.
+def test_nested_controls_both_kept_with_their_bounds(make_snapshot):
     spec = [
         DOCUMENT,
         {"name": "a", "type": 1, "parent": 0, "attrs": [("href", "/x")]},
         {"name": "button", "type": 1, "parent": 1},
         {"name": "#text", "type": 3, "parent": 2, "value": "buy"},
     ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 50, 30), 2: (5, 5, 40, 20), 3: (7, 7, 30, 14)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    a = soup.find("a")
-    button = soup.find("button")
-    # Both interactible elements survive.
-    assert a is not None
-    assert button is not None
-    # Their bounding boxes are unchanged.
+    soup = prune(make_snapshot, spec, {1: (0, 0, 50, 30), 2: (5, 5, 40, 20), 3: (7, 7, 30, 14)})
+    a, button = soup.find("a"), soup.find("button")
+    assert a.find("button") is button
     assert a.get("data-bounds") == "0,0,50,30"
     assert button.get("data-bounds") == "5,5,40,20"
-    # The button stays nested inside the anchor (structure preserved).
-    assert a.find("button") is button
+    assert a.get("data-interactible") == button.get("data-interactible") == "true"
 
 
-def test_collapse_keeps_interactible_child_bounds(make_snapshot):
-    # div(plain wrapper) > button(clickable): the wrapper collapses, but the
-    # interactible child keeps its own unchanged bounds.
+def test_invisible_subtree_removed_but_visible_child_kept(make_snapshot):
     spec = [
         DOCUMENT,
-        {"name": "div", "type": 1, "parent": 0},
-        {"name": "button", "type": 1, "parent": 1},
-        {"name": "#text", "type": 3, "parent": 2, "value": "ok"},
+        {"name": "div", "type": 1, "parent": 0, "attrs": [("title", "menu")]},  # 1 no box
+        {"name": "span", "type": 1, "parent": 1, "attrs": [("title", "a")]},   # 2 no box
+        {"name": "div", "type": 1, "parent": 0, "attrs": [("title", "card")]},  # 3 no box
+        {"name": "button", "type": 1, "parent": 3},                             # 4 shown
     ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 60, 40), 2: (10, 10, 40, 20), 3: (12, 12, 30, 14)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    assert soup.find_all("div") == []          # plain wrapper collapsed
-    button = soup.find("button")
-    assert button is not None
-    assert button.get("data-bounds") == "10,10,40,20"  # child bounds unchanged
+    soup = prune(make_snapshot, spec, {4: (0, 0, 40, 20)})
+    assert [t.get("data-node-id") for t in soup.find_all(True)] == ["3", "4"]
 
 
+def test_aria_hidden_element_unwrapped_but_text_kept(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0, "attrs": [("aria-hidden", "true")]},
+        {"name": "#text", "type": 3, "parent": 1, "value": "4.5 stars"},
+    ]
+    soup = prune(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (0, 0, 40, 20)})
+    assert soup.find_all(True) == []
+    assert "4.5 stars" in soup.get_text()
 
-# --- Interactible marking / compaction -------------------------------------
+
+def test_svg_drawing_unwrapped_labelled_icon_kept(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "button", "type": 1, "parent": 0},
+        {"name": "svg", "type": 1, "parent": 1, "attrs": [("aria-label", "Close")]},
+        {"name": "path", "type": 1, "parent": 2, "attrs": [("d", "M0 0")]},
+    ]
+    soup = prune(make_snapshot, spec, {1: (0, 0, 20, 20), 2: (2, 2, 16, 16), 3: (2, 2, 16, 16)})
+    assert [t.name for t in soup.find_all(True)] == ["button", "svg"]
 
 
 def test_mark_interactible_stamps_flag(make_snapshot):
-    # A cursor:pointer div (interactible) gets data-interactible="true".
     spec = [
         DOCUMENT,
         {"name": "div", "type": 1, "parent": 0, "styles": {"cursor": "pointer"}},
         {"name": "#text", "type": 3, "parent": 1, "value": "x"},
     ]
-    snap = make_snapshot(spec, {1: (0, 0, 40, 20), 2: (2, 2, 20, 14)})
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    marked = [t for t in soup.find_all(True) if t.get("data-interactible") == "true"]
-    assert marked, "expected at least one element flagged interactible"
-
-
-def test_compact_interactible_wrapper_moves_flag_to_child(make_snapshot):
-    # Interactible wrapper (cursor:pointer div) around a plain span with text:
-    # the wrapper is unwrapped and the flag moves to the span, which keeps its
-    # own (smaller) bounds.
-    spec = [
-        DOCUMENT,
-        {"name": "div", "type": 1, "parent": 0, "styles": {"cursor": "pointer"}},
-        {"name": "span", "type": 1, "parent": 1},
-        {"name": "#text", "type": 3, "parent": 2, "value": "buy"},
-    ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 60, 40), 2: (10, 10, 30, 16), 3: (10, 10, 30, 16)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    # The interactible div wrapper is gone.
-    assert soup.find_all("div") == []
-    span = soup.find("span")
-    assert span is not None
-    # Flag moved to the surviving child, which keeps its own tighter bounds.
-    assert span.get("data-interactible") == "true"
-    assert span.get("data-bounds") == "10,10,30,16"
-
-
-def test_nested_interactibles_not_compacted(make_snapshot):
-    # a(clickable) > button(clickable): two interactible elements may map to
-    # different actions (hover vs click) -> both preserved, both flagged.
-    spec = [
-        DOCUMENT,
-        {"name": "a", "type": 1, "parent": 0, "attrs": [("href", "/x")]},
-        {"name": "button", "type": 1, "parent": 1},
-        {"name": "#text", "type": 3, "parent": 2, "value": "go"},
-    ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 50, 30), 2: (5, 5, 40, 20), 3: (7, 7, 30, 14)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    a = soup.find("a")
-    button = soup.find("button")
-    assert a is not None and button is not None
-    assert a.get("data-interactible") == "true"
-    assert button.get("data-interactible") == "true"
-    # Structure and bounds preserved.
-    assert a.find("button") is button
-    assert a.get("data-bounds") == "0,0,50,30"
-    assert button.get("data-bounds") == "5,5,40,20"
-
-
-
-def test_compact_nested_flag_collapses_nested_interactibles(make_snapshot):
-    # With compact_nested=True, a(clickable) > span(cursor:pointer) collapses:
-    # the outer wrapper is dropped, the interactible child survives with its
-    # own bounds.
-    from page_extractor import (
-        CleanEmpty,
-        CollapseWrappers,
-        CompactInteractible,
-        KeepAttrs,
-        MarkInteractible,
-        StripTags,
-        UnwrapHidden,
-        UnwrapUnkept,
-    )
-
-    spec = [
-        DOCUMENT,
-        {"name": "a", "type": 1, "parent": 0, "styles": {"cursor": "pointer"}},
-        {"name": "span", "type": 1, "parent": 1, "styles": {"cursor": "pointer"}},
-        {"name": "#text", "type": 3, "parent": 2, "value": "go"},
-    ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 60, 30), 2: (5, 5, 40, 16), 3: (5, 5, 40, 16)},
-    )
-    parser = SnapshotParser(snap)
-    rules = [
-        StripTags(), UnwrapHidden(), UnwrapUnkept(), MarkInteractible(),
-        CollapseWrappers(), CompactInteractible(compact_nested=True),
-        CleanEmpty(), KeepAttrs(),
-    ]
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, rules)
-    # The anchor wrapper is gone; the interactible span survives.
-    assert soup.find_all("a") == []
-    span = soup.find("span")
-    assert span is not None
-    assert span.get("data-interactible") == "true"
-    assert span.get("data-bounds") == "5,5,40,16"
-
+    soup = prune(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (2, 2, 20, 14)})
+    assert soup.find("div").get("data-interactible") == "true"
 
 
 def test_extract_boxes_with_flags_reports_interactibility(make_snapshot):
@@ -508,9 +432,7 @@ def test_js_clickable_detected_via_is_clickable(make_snapshot):
 
 
 
-def test_nested_interactibles_kept_by_default(make_snapshot):
-    # a(href, cursor) > span(inherited cursor): by default (compact_nested=False)
-    # both nested interactibles are preserved.
+def test_inherited_pointer_does_not_mark_the_child(make_snapshot):
     spec = [
         DOCUMENT,
         {"name": "a", "type": 1, "parent": 0,
@@ -518,83 +440,9 @@ def test_nested_interactibles_kept_by_default(make_snapshot):
         {"name": "span", "type": 1, "parent": 1, "styles": {"cursor": "pointer"}},
         {"name": "#text", "type": 3, "parent": 2, "value": "home"},
     ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 52, 64), 2: (10, 24, 28, 16), 3: (10, 24, 28, 16)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
-    a = soup.find("a")
-    span = soup.find("span")
-    assert a is not None and span is not None
-    assert a.get("data-bounds") == "0,0,52,64"
-    assert span.get("data-bounds") == "10,24,28,16"
-
-
-def _rules_compact_nested():
-    from page_extractor import (
-        CleanEmpty,
-        CollapseWrappers,
-        CompactInteractible,
-        KeepAttrs,
-        MarkInteractible,
-        StripTags,
-        UnwrapHidden,
-        UnwrapUnkept,
-    )
-    return [
-        StripTags(), UnwrapHidden(), UnwrapUnkept(), MarkInteractible(),
-        CollapseWrappers(), CompactInteractible(compact_nested=True),
-        CleanEmpty(), KeepAttrs(),
-    ]
-
-
-def test_compact_nested_merges_inherited_child(make_snapshot):
-    # compact_nested=True: a(href) > span(inherited cursor only) -> the span is
-    # NOT independently interactible (same click target), so the wrapper
-    # collapses, the inner span survives with its own bounds, href moves down.
-    spec = [
-        DOCUMENT,
-        {"name": "a", "type": 1, "parent": 0,
-         "attrs": [("href", "/x")], "styles": {"cursor": "pointer"}},
-        {"name": "span", "type": 1, "parent": 1, "styles": {"cursor": "pointer"}},
-        {"name": "#text", "type": 3, "parent": 2, "value": "home"},
-    ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 52, 64), 2: (10, 24, 28, 16), 3: (10, 24, 28, 16)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, _rules_compact_nested())
-    assert soup.find_all("a") == []
-    span = soup.find("span")
-    assert span is not None
-    assert span.get("data-interactible") == "true"
-    assert span.get("data-bounds") == "10,24,28,16"
-    assert span.get("href") == "/x"
-    assert "home" in soup.get_text()
-
-
-def test_compact_nested_preserves_independent_child(make_snapshot):
-    # compact_nested=True is inheritance-aware: a > button (button is an
-    # independent control) -> both preserved even under nested compaction.
-    spec = [
-        DOCUMENT,
-        {"name": "a", "type": 1, "parent": 0,
-         "attrs": [("href", "/x")], "styles": {"cursor": "pointer"}},
-        {"name": "button", "type": 1, "parent": 1, "styles": {"cursor": "pointer"}},
-        {"name": "#text", "type": 3, "parent": 2, "value": "go"},
-    ]
-    snap = make_snapshot(
-        spec,
-        {1: (0, 0, 50, 30), 2: (5, 5, 40, 20), 3: (7, 7, 30, 14)},
-    )
-    parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, _rules_compact_nested())
-    a = soup.find("a")
-    button = soup.find("button")
-    assert a is not None and button is not None
-    assert a.find("button") is button
+    soup = prune(make_snapshot, spec, {1: (0, 0, 52, 64), 2: (10, 24, 28, 16), 3: (10, 24, 28, 16)})
+    assert soup.find("a").get("data-interactible") == "true"
+    assert soup.find("span").get("data-interactible") is None
 
 
 def test_leaf_elements_rendered_on_single_line(make_snapshot):

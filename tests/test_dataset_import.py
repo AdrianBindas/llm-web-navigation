@@ -292,6 +292,42 @@ def test_weblinx_process_page_numbers_elements(tmp_path):
     page = tmp_path / "page.html"
     page.write_text('<head></head><body><p>Hello there, this is an English page.</p>'
                     '<a data-webtasks-id="u-1">link</a></body>', encoding="utf-8")
-    assert weblinx.process_page(str(page), "u-1") == (4, "en")
+    missing_bboxes = str(tmp_path / "bboxes-1.json")
+    assert weblinx.process_page(str(page), "u-1", missing_bboxes) == (4, "en")
     assert 'data-element-id="4"' in page.read_text(encoding="utf-8")
-    assert weblinx.process_page(str(page), "missing")[0] is None
+    assert weblinx.process_page(str(page), "missing", missing_bboxes)[0] is None
+
+
+def test_weblinx_process_page_adds_recorded_boxes(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text('<body><a data-webtasks-id="u-1">link</a><p data-webtasks-id="u-2">off</p></body>',
+                    encoding="utf-8")
+    bboxes = tmp_path / "bboxes-1.json"
+    bboxes.write_text('{"u-1": {"x": 10, "y": 20.5, "width": 30, "height": 40}}', encoding="utf-8")
+    weblinx.process_page(str(page), None, str(bboxes))
+    html = page.read_text(encoding="utf-8")
+    assert '<a bounding_box_rect="10,20.5,30,40"' in html
+    assert html.count("bounding_box_rect") == 1
+
+
+def test_weblinx_process_page_scales_boxes_to_screenshot_pixels(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text('<body><a data-webtasks-id="u-1">link</a></body>', encoding="utf-8")
+    bboxes = tmp_path / "bboxes-1.json"
+    bboxes.write_text('{"u-1": {"x": 10, "y": 20, "width": 30, "height": 40}}', encoding="utf-8")
+    weblinx.process_page(str(page), None, str(bboxes), zoom=1.5)
+    assert 'bounding_box_rect="15.0,30.0,45.0,60.0"' in page.read_text(encoding="utf-8")
+
+
+def test_weblinx_process_page_skips_boxes_of_another_page(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text('<body><a data-webtasks-id="u-1">link</a></body>', encoding="utf-8")
+    bboxes = tmp_path / "bboxes-1.json"
+    box = {"x": 0, "y": 0, "width": 1, "height": 1}
+    bboxes.write_text(json.dumps({"u-1": box, "other-1": box, "other-2": box}), encoding="utf-8")
+    weblinx.process_page(str(page), None, str(bboxes))
+    assert "bounding_box_rect" not in page.read_text(encoding="utf-8")
+
+
+def test_weblinx_bboxes_name():
+    assert weblinx.bboxes_name("page-3-1.html") == "bboxes-3.json"

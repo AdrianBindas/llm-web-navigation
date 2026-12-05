@@ -1,8 +1,9 @@
-"""Open a URL, extract its interactible elements and write the pseudo-HTML and
-annotated screenshot used by the action predictor.
+"""Extract a page into the pseudo-HTML and annotated screenshot used by the
+action predictor, from a live URL or from stored DOM snapshot / HTML / AX tree.
 
     uv run page-extractor https://www.bilibili.com/
     uv run page-extractor https://www.bilibili.com/ --html-path out/page.txt --headed
+    uv run page-extractor --html page.html --ax ax_tree.json --screenshot screenshot.png
 
 Relative output paths are resolved against the project root.
 """
@@ -10,7 +11,9 @@ Relative output paths are resolved against the project root.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 from .page_extractor import OutputConfig, PageExtractor
 
@@ -21,7 +24,12 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__.strip().splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("url", help="Page to extract.")
+    parser.add_argument("url", nargs="?", help="Page to open in a browser and extract.")
+    parser.add_argument("--dom", type=Path, help="Stored DOM snapshot (JSON) to extract instead of a URL.")
+    parser.add_argument("--html", type=Path, help="Stored HTML to extract instead of a URL.")
+    parser.add_argument("--ax", type=Path, help="Stored WebChain AX tree (JSON) to extract instead of a URL.")
+    parser.add_argument("--screenshot", type=Path,
+                        help="Screenshot of the stored page: sets the viewport and is annotated.")
     parser.add_argument("--html-path", default=defaults.html_path,
                         help=f"Pseudo-HTML output file (default: {defaults.html_path}).")
     parser.add_argument("--annotated-path", default=defaults.annotated_path,
@@ -34,7 +42,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    cli = build_parser()
+    args = cli.parse_args(argv)
+    stored = (args.dom, args.html, args.ax)
+    if (args.url is None) == all(path is None for path in stored):
+        cli.error("give either a URL or at least one of --dom, --html, --ax")
     # Page text can be non-ASCII (e.g. CJK); avoid crashing on a non-UTF-8 console.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -48,7 +60,15 @@ def main(argv: list[str] | None = None) -> int:
         output_config=output_config,
         browser_kwargs={"headless": not args.headed},
     )
-    result = extractor.run(args.url)
+    if args.url:
+        result = extractor.run(args.url)
+    else:
+        result = extractor.extract(
+            dom=json.loads(args.dom.read_text(encoding="utf-8")) if args.dom else None,
+            html=args.html.read_text(encoding="utf-8", errors="replace") if args.html else None,
+            ax=args.ax.read_text(encoding="utf-8") if args.ax else None,
+            screenshot=args.screenshot.read_bytes() if args.screenshot else None,
+        )
     print(f"Found {len(result.boxes)} bounding boxes.", file=sys.stderr)
     return 0
 

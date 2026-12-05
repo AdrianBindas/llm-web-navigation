@@ -30,17 +30,69 @@ ELEMENT_NODE = 1
 TEXT_NODE = 3
 DOCUMENT_NODE = 9
 
+# --- HTML / AX input -------------------------------------------------------
 
-# --- Default filter data ---------------------------------------------------
-# These sets are the defaults baked into the built-in rules. All decisions about
-# what is kept, dropped, or unwrapped live in the rules, not in the parser.
+# Attributes holding a dataset's element id, in order of preference: Mind2Web
+# and Aguvis, WebChain, WebLINX. The id becomes the node's data-node-id.
+ELEMENT_ID_ATTRS = ("backend_node_id", "data-imean-axt-id", "data-element-id")
 
-# Tags that should be stripped entirely (subtree removed).
-STRIP_TAGS = {
-    "script", "style", "link", "meta", "noscript", "head",
-    "svg", "path", "symbol", "defs", "use",
-    "iframe", "object", "embed", "applet",
+# Attribute joining WebChain HTML elements with their AX tree nodes.
+AX_ID_ATTR = "data-imean-axt-id"
+
+# Element box "x,y,w,h" in screenshot pixels, written into the HTML by
+# Mind2Web (every element) and by the WebLINX import (rendered elements only).
+BBOX_ATTR = "bounding_box_rect"
+
+# Mind2Web attribute names mapped to standard ones.
+RENAMED_ATTRS = {"aria_label": "aria-label", "input_value": "value", "input_checked": "checked"}
+
+# Inline event handlers that make an element clickable (HTML has no CDP
+# isClickable flag).
+CLICK_HANDLER_ATTRS = {"onclick", "onmousedown", "onmouseup"}
+
+# Elements that never have content, so an AX name is not used as their text.
+VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "source", "track", "wbr",
 }
+
+
+# --- Labels (visibility, interactibility, informativeness) ------------------
+
+# Tags the browser never renders; their subtree is not visible.
+NOT_RENDERED_TAGS = {"head", "script", "style", "link", "meta", "noscript", "template", "base"}
+
+# Elements that are controls by themselves (a link only with an href).
+INTERACTIVE_TAGS = {"button", "input", "select", "textarea", "option", "label", "summary"}
+
+# ARIA roles of controls.
+INTERACTIVE_ROLES = {
+    "button", "link", "checkbox", "radio", "tab", "menuitem",
+    "menuitemcheckbox", "menuitemradio", "switch", "option",
+    "combobox", "slider", "searchbox", "textbox", "spinbutton", "treeitem",
+}
+
+# Embedded documents: the frame element itself is neither clicked nor content.
+FRAME_TAGS = {"iframe", "frame", "object", "embed", "applet"}
+
+# Media elements are content by themselves.
+MEDIA_TAGS = {"img", "video", "canvas", "audio"}
+
+# Attributes that name an element.
+LABEL_ATTRS = ("aria-label", "title", "alt", "placeholder")
+
+# Page structure kept even without own text: headings, lists, tables, forms, landmarks.
+STRUCTURE_TAGS = {
+    "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "tr", "th", "td",
+    "form", "fieldset", "nav", "main", "header", "footer", "aside", "dialog",
+}
+STRUCTURE_ROLES = {
+    "heading", "list", "listitem", "table", "row", "cell", "columnheader", "rowheader",
+    "form", "search", "navigation", "main", "banner", "contentinfo", "complementary",
+    "dialog", "alertdialog", "menu", "menubar", "listbox", "tablist", "tree", "grid",
+}
+
+# --- Output -----------------------------------------------------------------
 
 # Attributes that keep meaningful information.
 KEEP_ATTRS = {
@@ -48,31 +100,6 @@ KEEP_ATTRS = {
     "type", "name", "placeholder", "value", "action",
     "data-visible", "data-bounds", "data-interactible",
 }
-
-# Tags that are inherently interactible.
-INTERACTIVE_TAGS = {
-    "a", "button", "input", "select", "textarea",
-    "option", "label", "summary", "details",
-    "form", "fieldset",
-}
-
-# ARIA roles that mark an element as interactible.
-INTERACTIVE_ROLES = {
-    "button", "link", "checkbox", "radio", "tab", "menuitem",
-    "menuitemcheckbox", "menuitemradio", "switch", "option",
-    "combobox", "slider", "searchbox", "textbox",
-    "search", "spinbutton", "menu", "menubar", "listbox",
-    "tablist", "treeitem",
-}
-
-# Tags whose presence counts as direct visual content.
-MEDIA_TAGS = {"img", "video", "canvas", "audio"}
-
-# Genuine control elements: structurally distinct actionable elements (a form
-# control, or a link with an href). Unlike INTERACTIVE_TAGS (a broader heuristic
-# list) these are used to decide whether a nested interactible element is an
-# action in its own right rather than merely inheriting cursor:pointer.
-CONTROL_TAGS = {"button", "input", "select", "textarea"}
 
 # Maximum length of a kept attribute value; longer values are truncated to keep
 # script-in-attribute noise out of the dump.

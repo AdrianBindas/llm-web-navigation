@@ -1,18 +1,16 @@
-"""Page extractor package: browser-driven DOM snapshot extraction and filtering."""
+"""Page extractor package: builds a pruned page tree from a live browser capture
+or from a stored DOM snapshot, HTML and/or AX tree."""
 
 from . import constants
 from .browser_session import BrowserSession
 from .html_builder import HtmlBuilder
+from .labels import informativeness, interactibility, visibility
 from .modification_rules import (
-    CleanEmpty,
-    CollapseWrappers,
-    CompactInteractible,
     KeepAttrs,
     MarkInteractible,
+    RemoveInvisible,
     Rule,
-    StripTags,
-    UnwrapHidden,
-    UnwrapUnkept,
+    UnwrapUninformative,
 )
 from .page_extractor import (
     ExtractionResult,
@@ -20,13 +18,12 @@ from .page_extractor import (
     OutputWriter,
     PageExtractor,
 )
+from .page_sources import load_page, merge_ax, tree_from_ax, tree_from_html
+from .page_tree import PageTree
 from .snapshot_parser import SnapshotParser
 
 __all__ = [
     "BrowserSession",
-    "CleanEmpty",
-    "CollapseWrappers",
-    "CompactInteractible",
     "ExtractionResult",
     "HtmlBuilder",
     "KeepAttrs",
@@ -34,10 +31,17 @@ __all__ = [
     "OutputConfig",
     "OutputWriter",
     "PageExtractor",
+    "PageTree",
+    "RemoveInvisible",
     "Rule",
     "SnapshotParser",
-    "StripTags",
-    "UnwrapHidden",
-    "UnwrapUnkept",
+    "UnwrapUninformative",
     "constants",
+    "informativeness",
+    "interactibility",
+    "load_page",
+    "merge_ax",
+    "tree_from_ax",
+    "tree_from_html",
+    "visibility",
 ]
