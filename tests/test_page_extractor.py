@@ -365,11 +365,11 @@ def test_aria_hidden_element_unwrapped_but_text_kept(make_snapshot):
     assert "4.5 stars" in soup.get_text()
 
 
-def test_svg_drawing_unwrapped_labelled_icon_kept(make_snapshot):
+def test_svg_is_kept_like_an_image_without_its_drawing(make_snapshot):
     spec = [
         DOCUMENT,
         {"name": "button", "type": 1, "parent": 0},
-        {"name": "svg", "type": 1, "parent": 1, "attrs": [("aria-label", "Close")]},
+        {"name": "svg", "type": 1, "parent": 1},
         {"name": "path", "type": 1, "parent": 2, "attrs": [("d", "M0 0")]},
     ]
     soup = prune(make_snapshot, spec, {1: (0, 0, 20, 20), 2: (2, 2, 16, 16), 3: (2, 2, 16, 16)})
@@ -467,3 +467,86 @@ def test_leaf_elements_rendered_on_single_line(make_snapshot):
     button_lines = [ln for ln in text.splitlines() if "<button" in ln]
     assert button_lines, "button not found in output"
     assert all(ln.rstrip().endswith("</button>") and "Go" in ln for ln in button_lines)
+
+
+# --- Snapshot details --------------------------------------------------------
+
+
+def test_attribute_without_value_reads_as_empty(make_snapshot):
+    spec = [DOCUMENT, {"name": "input", "type": 1, "parent": 0}]
+    snap = make_snapshot(spec, {1: (0, 0, 40, 10)})
+    snap["strings"] += ["disabled", "last string of the table"]
+    snap["documents"][0]["nodes"]["attributes"][1] = [len(snap["strings"]) - 2, -1]
+    assert SnapshotParser(snap).attrs[1] == {"disabled": ""}
+
+
+def test_pseudo_elements_are_not_written(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0},
+        {"name": "::before", "type": 1, "parent": 1},
+        {"name": "#text", "type": 3, "parent": 1, "value": "Menu"},
+    ]
+    snap = make_snapshot(spec, {1: (0, 0, 40, 10), 2: (0, 0, 8, 8), 3: (10, 0, 30, 10)})
+    html = HtmlBuilder(SnapshotParser(snap)).build()
+    assert "::before" not in html and "Menu" in html
+
+
+def test_current_form_state_is_written_as_attributes(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "input", "type": 1, "parent": 0, "attrs": [("value", "default")]},  # 1
+        {"name": "input", "type": 1, "parent": 0, "attrs": [("type", "checkbox")]},  # 2
+        {"name": "select", "type": 1, "parent": 0},                                  # 3
+        {"name": "option", "type": 1, "parent": 3, "attrs": [("selected", "")]},     # 4
+        {"name": "#text", "type": 3, "parent": 4, "value": "Small"},                 # 5
+        {"name": "option", "type": 1, "parent": 3},                                  # 6
+        {"name": "#text", "type": 3, "parent": 6, "value": "Large"},                 # 7
+    ]
+    snap = make_snapshot(spec, {1: (0, 0, 40, 10), 2: (0, 20, 10, 10), 3: (0, 40, 40, 10)})
+    snap["strings"].append("typed")
+    nodes = snap["documents"][0]["nodes"]
+    nodes["inputValue"] = {"index": [1, 2], "value": [len(snap["strings"]) - 1, -1]}
+    nodes["inputChecked"] = {"index": [2]}
+    nodes["optionSelected"] = {"index": [6]}
+    soup = apply_rules(HtmlBuilder(SnapshotParser(snap)).to_soup(), SnapshotParser(snap), default_rules())
+    inputs = soup.find_all("input")
+    assert inputs[0]["value"] == "typed"
+    assert "checked" in inputs[1].attrs
+    assert soup.find("select")["value"] == "Large"
+
+
+def _with_frame(make_snapshot, page_spec, page_layout, frame_node, frame_spec, frame_layout):
+    """A snapshot whose node `frame_node` (an iframe) shows a second document."""
+    page = make_snapshot(page_spec, page_layout)
+    frame = make_snapshot(frame_spec, frame_layout)
+    shift = len(page["strings"])
+    nodes = frame["documents"][0]["nodes"]
+    nodes["nodeName"] = [i + shift for i in nodes["nodeName"]]
+    nodes["nodeValue"] = [-1 if i == -1 else i + shift for i in nodes["nodeValue"]]
+    nodes["attributes"] = [[i + shift for i in a] for a in nodes["attributes"]]
+    frame["documents"][0]["layout"]["styles"] = [
+        [-1 if i == -1 else i + shift for i in row] for row in frame["documents"][0]["layout"]["styles"]]
+    page["strings"] += frame["strings"]
+    page["documents"] += frame["documents"]
+    page["documents"][0]["nodes"]["contentDocumentIndex"] = {"index": [frame_node], "value": [1]}
+    return page
+
+
+def test_iframe_content_is_attached_in_page_coordinates(make_snapshot):
+    page = [DOCUMENT, {"name": "iframe", "type": 1, "parent": 0}]
+    frame = [
+        DOCUMENT,
+        {"name": "button", "type": 1, "parent": 0},                    # 1 inside the frame
+        {"name": "#text", "type": 3, "parent": 1, "value": "Accept"},  # 2
+        {"name": "button", "type": 1, "parent": 0},                    # 3 scrolled out of the frame
+        {"name": "#text", "type": 3, "parent": 3, "value": "Hidden"},  # 4
+    ]
+    snap = _with_frame(make_snapshot, page, {1: (100, 200, 300, 50)}, 1, frame,
+                       {1: (10, 10, 80, 20), 2: (12, 12, 60, 16), 3: (10, 400, 80, 20), 4: (12, 402, 60, 16)})
+    parser = SnapshotParser(snap)
+    first_button = parser.tags.index("button")
+    assert parser.visible_map[first_button] == (110, 210, 80, 20)
+    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    assert "Accept" in soup.get_text() and "Hidden" not in soup.get_text()
+    assert soup.find("iframe") is None

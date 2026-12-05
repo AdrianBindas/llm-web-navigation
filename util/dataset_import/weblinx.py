@@ -11,7 +11,13 @@ The trajectory query is the demonstration's one-sentence description; each
 step's query is the latest instructor message before it. Elements are
 identified by ``data-webtasks-id`` strings; every element of a step's
 ``page.html`` is numbered with an int ``data-element-id``, used as the
-element id.
+element id. Elements shown in the screenshot get their box from
+``bboxes/bboxes-<n>.json`` (recorded for ``pages/page-<n>-<k>.html``) as a
+``bounding_box_rect="x,y,w,h"`` attribute, as in Mind2Web pages. The boxes
+are recorded in CSS pixels and are multiplied by the turn's ``zoomLevel`` to
+screenshot pixels, the unit of ``gt_bbox``. Some box files were recorded for
+another state of the page; a page gets boxes only when at least
+``MIN_BBOX_MATCH`` of the recorded elements are in it.
 
 Conversion rules:
 
@@ -36,6 +42,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -58,6 +65,8 @@ ELEMENT_ATTRIBUTE = "data-element-id"
 ORIGIN_COLUMN = "uid"
 DOWNLOAD_WORKERS = 16
 UID_ATTRIBUTE = "data-webtasks-id"
+BBOX_ATTRIBUTE = "bounding_box_rect"
+MIN_BBOX_MATCH = 0.9
 NAVIGATION_TRANSITIONS = ("typed", "generated")  # address bar URL or search
 LANGUAGE_SAMPLE_CHARS = 3000
 
@@ -74,6 +83,11 @@ def _demos(raw_dir: Path, full: bool) -> list[tuple[str, str]]:
     names = json.loads((raw_dir / "splits.json").read_text(encoding="utf-8"))
     limit = None if full else DEMO_PER_SPLIT
     return [(split, demo) for split in SPLITS for demo in names[split][:limit]]
+
+
+def bboxes_name(page: str) -> str:
+    """``page-3-1.html`` -> ``bboxes-3.json``, the boxes WebLINX recorded for that page."""
+    return f"bboxes-{re.match(r'page-(\d+)-', page).group(1)}.json"
 
 
 def _browser_turns(demo_dir: Path) -> list[dict]:
@@ -109,6 +123,7 @@ def download(raw_dir: Path, full: bool = False) -> None:
             state = turn["state"]
             if state.get("page"):
                 files.add(f"demonstrations/{demo}/pages/{state['page']}")
+                files.add(f"demonstrations/{demo}/bboxes/{bboxes_name(state['page'])}")
             if state.get("screenshot") and state.get("screenshot_status") != "broken":
                 files.add(f"demonstrations/{demo}/screenshots/{state['screenshot']}")
     _download_files(raw_dir, sorted(files))
@@ -196,13 +211,24 @@ def page_language(soup: BeautifulSoup) -> str | None:
         return None
 
 
-def process_page(html_path: str, uid: str | None) -> tuple[int | None, str | None]:
-    """Number every element in the page; return the target's number and the page language."""
+def process_page(html_path: str, uid: str | None, bboxes_path: str, zoom: float = 1) -> tuple[int | None, str | None]:
+    """
+    Number every element in the page and add the recorded boxes, scaled by the browser zoom from CSS to
+    screenshot pixels; return the target's number and the page language.
+    """
     path = Path(html_path)
     soup = BeautifulSoup(path.read_text(encoding="utf-8", errors="replace"), "html.parser")
+    bboxes = Path(bboxes_path)
+    boxes = json.loads(bboxes.read_text(encoding="utf-8")) if bboxes.exists() else {}
+    uids = {element.get(UID_ATTRIBUTE) for element in soup.find_all(True)}
+    if boxes and sum(uid in uids for uid in boxes) < MIN_BBOX_MATCH * len(boxes):
+        boxes = {}
     target = None
     for number, element in enumerate(soup.find_all(True), start=1):
         element[ELEMENT_ATTRIBUTE] = str(number)
+        box = boxes.get(element.get(UID_ATTRIBUTE))
+        if box:
+            element[BBOX_ATTRIBUTE] = ",".join(str(round(box[k] * zoom, 2)) for k in ("x", "y", "width", "height"))
         if target is None and uid and element.get(UID_ATTRIBUTE) == uid:
             target = number
     path.write_text(str(soup), encoding="utf-8")
@@ -213,7 +239,7 @@ def convert(raw_dir: Path, out_dir: Path, full: bool = False) -> pl.DataFrame:
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     rows = []
-    pages = []  # (step, html path, target uid)
+    pages = []  # (step, html path, target uid, bboxes path, zoom)
     for (split, demo), group in load(raw_dir, full).group_by("split", "demo", maintain_order=True):
         demo_dir = raw_dir / "demonstrations" / demo
         turns = [{**json.loads(turn), "uid": uid} for uid, turn in zip(group["uid"], group["turn"])]
@@ -237,12 +263,16 @@ def convert(raw_dir: Path, out_dir: Path, full: bool = False) -> pl.DataFrame:
             })
             rows.append(step)
             if step.get("html_path"):
-                pages.append((step, str(out_dir / step["html_path"]), uid))
+                bboxes = demo_dir / "bboxes" / bboxes_name(action["turn"]["state"]["page"])
+                metadata = action["turn"]["action"]["arguments"].get("metadata") or {}
+                zoom = metadata.get("zoomLevel") or 1
+                pages.append((step, str(out_dir / step["html_path"]), uid, str(bboxes), zoom))
 
     logger.info("Numbering elements and locating targets in %d pages", len(pages))
     with ProcessPoolExecutor() as pool:
-        results = pool.map(process_page, [p for _, p, _ in pages], [u for _, _, u in pages], chunksize=4)
-        for (step, _, _), (element_id, language) in zip(pages, results):
+        results = pool.map(process_page, [p[1] for p in pages], [p[2] for p in pages], [p[3] for p in pages],
+                           [p[4] for p in pages], chunksize=4)
+        for (step, *_), (element_id, language) in zip(pages, results):
             step["language"] = language
             if element_id is not None:
                 step["gt_html_element"] = str(element_id)

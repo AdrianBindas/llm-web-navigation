@@ -76,7 +76,7 @@ def interactibility(tree, node):
 
 def informativeness(tree, node):
     """
-    True for media, a label (aria-label, title, alt, placeholder), page
+    True for media (img, svg, video, canvas, audio), a label (aria-label, title, alt, placeholder), page
     structure (headings, lists, tables, forms, landmarks), a background image
     or own visible text. aria-hidden elements are decoration. Text and parts of
     an svg drawing count as content of their parent, not on their own. Every

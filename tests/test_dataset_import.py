@@ -8,6 +8,7 @@ from dataset_import.common import (
     base_website,
     element_in_tree,
     option_text,
+    resolve_targets,
     steps_frame,
     unknown_paste_sources,
     write_outputs,
@@ -17,6 +18,7 @@ from dataset_import.webchain import (
     assign_missing_ids,
     assistant_turns,
     bbox_corners_to_xywh,
+    locate_in_ax,
     normalized_location,
     opened_url,
     process_page,
@@ -163,6 +165,30 @@ def test_write_outputs_splits_valid_and_invalid_steps(tmp_path):
     multi = pl.read_parquet(tmp_path / "multi_step.parquet").filter(pl.col("trajectory") == "t")
     assert multi["trainable"].to_list() == [True, False, False, False, False, True, False]
     assert multi["errors"][1].to_list() == ["missing_required_field"]
+
+
+def test_resolve_targets_moves_svg_parts_to_their_svg_and_drops_background(tmp_path):
+    (tmp_path / "page.html").write_text(
+        '<html backend_node_id="1"><body backend_node_id="2"><button backend_node_id="3">'
+        '<svg backend_node_id="4"><g backend_node_id="5"><path backend_node_id="6"/></g></svg>'
+        "</button></body></html>", encoding="utf-8")
+    steps = steps_frame([_step(i, gt_html_element=element) for i, element in enumerate(["6", "4", "2", "3"])])
+    assert resolve_targets(steps, tmp_path)["gt_html_element"].to_list() == ["4", "4", None, "3"]
+
+
+def test_locate_in_ax_matches_one_element_and_skips_positions(tmp_path):
+    ax = {"attributes": {"html_tag": "body", "data-imean-axt-id": "1"}, "children": [
+        {"attributes": {"html_tag": "input", "id": "q", "data-imean-axt-id": "2"}},
+        {"attributes": {"html_tag": "select", "data-imean-axt-id": "3"}, "children": [
+            {"name": "Yukon", "attributes": {"html_tag": "option", "value": "YT", "data-imean-axt-id": "4"}}]},
+    ]}
+    path = tmp_path / "ax_tree.json"
+    path.write_text(json.dumps(ax), encoding="utf-8")
+    assert locate_in_ax(str(path), "#q", "click") == (2, None)
+    assert locate_in_ax(str(path), "option", "select", "YT") == (3, "Yukon")
+    assert locate_in_ax(str(path), "body > input:nth-child(1)", "click") == (None, None)
+    assert locate_in_ax(str(path), "input:first-of-type", "click") == (None, None)
+    assert locate_in_ax(str(path), "body > *", "click") == (None, None)  # not one element
 
 
 def test_write_outputs_requires_motion_for_scroll_and_drag(tmp_path):

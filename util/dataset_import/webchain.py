@@ -21,7 +21,8 @@ is in ``href`` or, when that is empty, in the step's instruction text
 by the HTML and the AX tree. Elements without one, or repeating an id used
 earlier in the page, get a new id above the page's highest, written into the
 step's ``page.html``. The target element is located with the step's CSS
-selector. WebChain has no step instruction, so steps are multi-step only.
+selector, on a page with only an AX tree among the elements it mirrors.
+WebChain has no step instruction, so steps are multi-step only.
 
 Conversion rules:
 
@@ -57,6 +58,9 @@ from huggingface_hub import snapshot_download
 from PIL import Image
 from soupsieve import SelectorSyntaxError
 
+from page_extractor import HtmlBuilder
+from page_extractor.page_sources import tree_from_ax
+
 from .common import base_website, option_text, relative, step_dir, steps_frame
 
 logger = logging.getLogger(__name__)
@@ -81,6 +85,7 @@ ACTION_TYPES = {
 NAVIGATIONS = ("back", "launchApp")
 URL_PATTERN = re.compile(r'https?://[^\s"\\]+')
 THINK_PATTERN = re.compile(r"<gui_think>(.*?)</gui_think>", re.DOTALL)
+POSITIONAL_SELECTOR = re.compile(r":(nth-|first-|last-|only-)")
 
 
 def download(raw_dir: Path, full: bool = False) -> None:
@@ -153,19 +158,52 @@ def process_page(html_path: str, selector: str | None, action_type: str,
     lang = root.get("lang") if root else None
     language = lang.replace("_", "-").split("-")[0].lower() if lang else None
 
-    element = None
-    if selector:
-        try:
-            element = soup.select_one(selector)
-        except (SelectorSyntaxError, ValueError, NotImplementedError):
-            element = None
-    # Selectors of select actions point at the chosen <option>; the target is its <select>.
-    if element is not None and action_type == "select" and element.name == "option":
+    return (*find_target(soup, selector, action_type, value), language)
+
+
+def locate_in_ax(ax_path: str, selector: str | None, action_type: str,
+                 value: str | None = None) -> tuple[int | None, str | None]:
+    """Target id and chosen option's text on a page with only an AX tree.
+
+    The AX tree leaves out some elements, so positional selectors
+    (``:nth-child``, ``:first-of-type``...) are not used and the selector must
+    match exactly one element.
+    """
+    if not selector or POSITIONAL_SELECTOR.search(selector):
+        return None, None
+    soup = HtmlBuilder(tree_from_ax(Path(ax_path).read_text(encoding="utf-8"))).to_soup()
+    return find_target(soup, selector, action_type, value, unique=True)
+
+
+def find_target(soup: BeautifulSoup, selector: str | None, action_type: str, value: str | None,
+                unique: bool = False) -> tuple[int | None, str | None]:
+    """Id of the element the selector matches and, for select actions, the chosen option's text.
+
+    Selectors of select actions point at the chosen ``<option>``; the target is its ``<select>``.
+    """
+    if not selector:
+        return None, None
+    try:
+        matches = soup.select(selector, limit=2)
+    except (SelectorSyntaxError, ValueError, NotImplementedError):
+        return None, None
+    if not matches or (unique and len(matches) > 1):
+        return None, None
+    element = matches[0]
+    if action_type == "select" and element.name == "option":
         element = element.find_parent("select") or element
-    if element is None:
-        return None, None, language
+    if not element.get(ELEMENT_ATTRIBUTE, "").isdigit():
+        return None, None
     text = option_text(element, value) if action_type == "select" else None
-    return int(element[ELEMENT_ATTRIBUTE]), text, language
+    return int(element[ELEMENT_ATTRIBUTE]), text
+
+
+def locate_step(html_path: str | None, ax_path: str | None, selector: str | None, action_type: str,
+                value: str | None) -> tuple[int | None, str | None, str | None]:
+    """Target id, chosen option's text and page language of a step, from its HTML, else its AX tree."""
+    if html_path:
+        return process_page(html_path, selector, action_type, value)
+    return (*locate_in_ax(ax_path, selector, action_type, value), None)
 
 
 def _fetch(url: str, path: Path) -> bool:
@@ -354,22 +392,28 @@ def _fetch_pages(pending: list[tuple[dict, dict]], cache: Path, out_dir: Path) -
 
 def _locate_elements(pending: list[tuple[dict, dict]], out_dir: Path) -> None:
     """Set the target element id (in HTML and AX tree) and the page language."""
-    with_html = [(s, a) for s, a in pending if s.get("html_path")]
+    with_page = [(s, a) for s, a in pending if s.get("html_path") or s.get("ax_path")]
+
+    def path(step, key):
+        return str(out_dir / step[key]) if step.get(key) else None
+
     with ProcessPoolExecutor() as pool:
         results = pool.map(
-            process_page,
-            [str(out_dir / s["html_path"]) for s, _ in with_html],
-            [a["selector"].strip() or None for _, a in with_html],
-            [s["gt_action_type"] for s, _ in with_html],
-            [a["input_text"].strip() for _, a in with_html],
+            locate_step,
+            [path(s, "html_path") for s, _ in with_page],
+            [path(s, "ax_path") for s, _ in with_page],
+            [a["selector"].strip() or None for _, a in with_page],
+            [s["gt_action_type"] for s, _ in with_page],
+            [a["input_text"].strip() for _, a in with_page],
             chunksize=8,
         )
-        for (step, action), (element_id, text, language) in zip(with_html, results):
+        for (step, action), (element_id, text, language) in zip(with_page, results):
             step["language"] = language
             if step["gt_action_type"] == "select":
                 step["gt_text"] = text
             if element_id is not None and action["original_action_type"] not in NAVIGATIONS:
-                step["gt_html_element"] = str(element_id)
+                if step.get("html_path"):
+                    step["gt_html_element"] = str(element_id)
                 if step.get("ax_path"):
                     step["gt_ax_element"] = str(element_id)
 

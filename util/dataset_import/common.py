@@ -18,11 +18,14 @@ amounts ``[dx, dy]`` (positive is right / down) in screenshot pixels. See
 from __future__ import annotations
 
 import re
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
 import polars as pl
 from bs4 import Tag
+
+from page_extractor.page_sources import tree_from_ax, tree_from_html
 
 ACTION_TYPES = (
     "click", "type", "hover", "press_key", "double_click", "right_click",
@@ -47,6 +50,9 @@ TREES = {
 }
 # Tag marking a step_origin_url that is not recorded in the source dataset.
 INFERRED_ORIGIN_TAG = "inferred_origin_url"
+# Page background: a step targeting it has no element target.
+BACKGROUND_TAGS = ("html", "body")
+TREE_LOADERS = {"html": tree_from_html, "ax": tree_from_ax}
 
 SCHEMA = pl.Schema({
     "id": pl.String,
@@ -163,6 +169,53 @@ def _missing_elements(row: dict, out_dir: Path, attribute: str) -> bool:
     return False
 
 
+def resolve_targets(steps: pl.DataFrame, out_dir: Path) -> pl.DataFrame:
+    """Point element targets at elements the page extractor keeps.
+
+    A part of an svg drawing (``path``, ``g``...) becomes its outermost
+    ``<svg>``, which is kept as one image. A target on the page background
+    (``<html>``, ``<body>``) is removed, so the step has no element target.
+    """
+    for kind in TREE_LOADERS:
+        path, element = TREES[kind]
+        targets = steps.filter(
+            pl.col("gt_action_type").is_in(ELEMENT_ACTIONS) & pl.col(path).is_not_null() & pl.col(element).is_not_null())
+        pages = targets.group_by(path).agg(pl.col(element).unique()).rows()
+        jobs = [(kind, out_dir / page, ids) for page, ids in pages]
+        with ProcessPoolExecutor() as pool:
+            results = list(pool.map(_resolve_page, jobs, chunksize=8))
+        resolved = pl.DataFrame(
+            [(page, old, new) for (page, _), changes in zip(pages, results) for old, new in changes.items()],
+            schema={path: pl.String, element: pl.String, "resolved": pl.String}, orient="row")
+        # An empty resolved id marks a background target.
+        steps = steps.join(resolved, on=[path, element], how="left", maintain_order="left").with_columns(
+            pl.when(pl.col("resolved") == "").then(None)
+            .otherwise(pl.coalesce("resolved", element)).alias(element),
+        ).drop("resolved")
+    return steps
+
+
+def _resolve_page(job: tuple[str, Path, list[str]]) -> dict[str, str]:
+    """Changed target ids of one page: the outermost svg id, or "" for the background."""
+    kind, file, ids = job
+    tree = TREE_LOADERS[kind](file.read_text(encoding="utf-8", errors="replace"))
+    changes = {}
+    for element in ids:
+        index = tree.index_by_id.get(element)
+        if index is None:
+            continue
+        if tree.tags[index] in BACKGROUND_TAGS:
+            changes[element] = ""
+        svg, node = None, tree.parents[index]
+        while node != -1:
+            if tree.tags[node] == "svg":
+                svg = node
+            node = tree.parents[node]
+        if svg is not None:
+            changes[element] = tree.ids[svg]
+    return changes
+
+
 def validate(steps: pl.DataFrame, out_dir: Path, attribute: str) -> pl.DataFrame:
     """Add an ``errors`` column listing the restrictions each step breaks.
 
@@ -225,7 +278,7 @@ def write_outputs(steps: pl.DataFrame, out_dir: Path, attribute: str) -> dict[st
     Single-step keeps only steps without errors. Multi-step keeps every trajectory without a
     trajectory error, with each step's ``errors`` and ``trainable`` (no errors).
     """
-    checked = validate(steps, out_dir, attribute)
+    checked = validate(resolve_targets(steps, out_dir), out_dir, attribute)
     single = checked.filter(pl.col("step_query").is_not_null())
     single = _with_error(single, unknown_paste_sources(single, multi=False), "paste_source_unknown")
     multi = checked.filter(pl.col("trajectory_query").is_not_null())

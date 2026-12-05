@@ -91,6 +91,7 @@ def tree_from_html(html, viewport=None):
             else:
                 added.append((child, _add_element(tree, child, parent, ELEMENT_NODE)))
         stack.extend(reversed(added))
+    tree.show_selected_options()
     return tree
 
 

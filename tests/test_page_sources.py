@@ -193,3 +193,13 @@ def test_html_keeps_elements_that_may_have_a_click_handler():
     assert [t.name for t in soup.find_all(True)] == ["div", "span", "i", "svg"]
     assert interactibility(load_page(html="<div></div>"), 1) is None
     assert visibility(load_page(html="<div>text</div>"), 1) is None
+
+
+def test_mind2web_form_state_attributes():
+    soup = prune(html='<select backend_node_id="1"><option backend_node_id="2">One</option>'
+                      '<option backend_node_id="3" option_selected="true">Two</option></select>'
+                      '<input backend_node_id="4" type="checkbox" input_checked="true">'
+                      '<div backend_node_id="5" aria_role="button">Go</div>')
+    assert soup.find("select")["value"] == "Two"
+    assert soup.find("input")["checked"] == "true"
+    assert soup.find("div")["role"] == "button"

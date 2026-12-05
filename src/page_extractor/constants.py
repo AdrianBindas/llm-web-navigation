@@ -44,7 +44,10 @@ AX_ID_ATTR = "data-imean-axt-id"
 BBOX_ATTR = "bounding_box_rect"
 
 # Mind2Web attribute names mapped to standard ones.
-RENAMED_ATTRS = {"aria_label": "aria-label", "input_value": "value", "input_checked": "checked"}
+RENAMED_ATTRS = {
+    "aria_label": "aria-label", "aria_role": "role", "input_value": "value",
+    "input_checked": "checked", "option_selected": "selected",
+}
 
 # Inline event handlers that make an element clickable (HTML has no CDP
 # isClickable flag).
@@ -75,8 +78,8 @@ INTERACTIVE_ROLES = {
 # Embedded documents: the frame element itself is neither clicked nor content.
 FRAME_TAGS = {"iframe", "frame", "object", "embed", "applet"}
 
-# Media elements are content by themselves.
-MEDIA_TAGS = {"img", "video", "canvas", "audio"}
+# Media elements are content by themselves; the parts of an svg drawing belong to it.
+MEDIA_TAGS = {"img", "svg", "video", "canvas", "audio"}
 
 # Attributes that name an element.
 LABEL_ATTRS = ("aria-label", "title", "alt", "placeholder")
@@ -97,7 +100,7 @@ STRUCTURE_ROLES = {
 # Attributes that keep meaningful information.
 KEEP_ATTRS = {
     "href", "src", "alt", "title", "aria-label", "role",
-    "type", "name", "placeholder", "value", "action",
+    "type", "name", "placeholder", "value", "action", "checked",
     "data-visible", "data-bounds", "data-interactible",
 }
 

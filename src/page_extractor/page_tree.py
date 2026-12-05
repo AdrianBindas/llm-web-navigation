@@ -101,6 +101,23 @@ class PageTree:
             stack.extend(reversed(self.children[node]))
         return " ".join(parts)
 
+    def show_selected_options(self):
+        """
+        A closed <select> shows its selected option, but options have no box
+        and are not visible, so the options' text becomes the select's value.
+        """
+        chosen = {}
+        for node in range(self.total_nodes):
+            if self.tags[node] != "option" or "selected" not in self.attrs[node]:
+                continue
+            select = self.parents[node]
+            while select != -1 and self.tags[select] != "select":
+                select = self.parents[select]
+            if select != -1:
+                chosen.setdefault(select, []).append(" ".join(self.subtree_text(node).split()))
+        for select, texts in chosen.items():
+            self.attrs[select]["value"] = ", ".join(texts)
+
     # -- visibility predicates (structural, not filtering) --
 
     def is_out_of_viewport(self, node_id):

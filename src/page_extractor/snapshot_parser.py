@@ -8,10 +8,15 @@ logger = logging.getLogger(__name__)
 
 class SnapshotParser(PageTree):
     """
-    Reads a single CDP DOMSnapshot.captureSnapshot result into a PageTree:
-    node table, layout bounds and computed styles. Every rendered node has a
-    layout box, so the layout is complete. Node ids are CDP backendNodeIds
-    (the ids Mind2Web uses), or node indices when the snapshot has none.
+    Reads a CDP DOMSnapshot.captureSnapshot result into a PageTree: node table,
+    layout bounds, computed styles, click handlers and current form state.
+    Every rendered node has a layout box, so the layout is complete. Node ids
+    are CDP backendNodeIds (the ids Mind2Web uses), or node indices when the
+    snapshot has none.
+
+    The content of an iframe is a separate snapshot document; it is attached
+    under its <iframe> element, with boxes moved to page coordinates and cut
+    to the frame, so only the part shown in the frame stays visible.
     """
 
     def __init__(self, snapshot, viewport=None, computed_style_keys=None):
@@ -20,91 +25,106 @@ class SnapshotParser(PageTree):
         self.computed_style_keys = computed_style_keys or list(COMPUTED_STYLE_KEYS)
         self.layout_complete = True
         self.handlers_known = True
-
-        doc = snapshot["documents"][0]
-        nodes = doc["nodes"]
         self.strings = snapshot["strings"]
-        backend_ids = nodes.get("backendNodeId")
-        attributes = nodes.get("attributes", [])
-        for i, parent in enumerate(nodes["parentIndex"]):
-            flat = attributes[i] if attributes else []
-            attrs = {
-                self.strings[flat[j]]: self.strings[flat[j + 1]]
-                for j in range(0, len(flat) - 1, 2)
-            }
-            self.add_node(
-                nodes["nodeType"][i],
-                parent,
-                tag=self.get_string(nodes["nodeName"][i]).lower(),
-                text=self.get_string(nodes["nodeValue"][i]),
-                attrs=attrs,
-                node_id=backend_ids[i] if backend_ids else i,
-            )
-        self.clickable_ids = self._build_clickable_ids(nodes)
-        self.visible_map = self._build_visible_map()
-        self.styles_map = self._build_styles_map()
-
-    # -- construction helpers --
-
-    @staticmethod
-    def _build_clickable_ids(nodes):
-        """
-        Node ids CDP flagged as having a click handler. 'isClickable' is a CDP
-        rare-boolean: {'index': [...]} listing clickable node indices. Returns an
-        empty set if absent.
-        """
-        clickable = nodes.get("isClickable")
-        if isinstance(clickable, dict):
-            return set(clickable.get("index", []))
-        if isinstance(clickable, list):
-            return {i for i, v in enumerate(clickable) if v}
-        return set()
-
-    def _build_visible_map(self):
-        """Map node_id -> (x, y, w, h) for nodes with positive-size layout bounds."""
-        doc = self.snapshot["documents"][0]
-        layout = doc.get("layout", {})
-        node_indices = layout.get("nodeIndex", [])
-        bounds = layout.get("bounds", [])
-        if len(bounds) != len(node_indices):
-            logger.warning("Node bounding might not have been determined correctly.")
-        visible = {}
-        for i, node_id in enumerate(node_indices):
-            x, y, w, h = bounds[i]
-            if w > 0 and h > 0:
-                visible[node_id] = (x, y, w, h)
-        return visible
-
-    def _build_styles_map(self):
-        """
-        Map node_id -> {style_key: value} from layout.styles (parallel to
-        layout.nodeIndex). Reads the layout array directly; does not depend on
-        the optional nodes.computedStyles array.
-        """
-        doc = self.snapshot["documents"][0]
-        layout = doc.get("layout", {})
-        node_indices = layout.get("nodeIndex", [])
-        layout_styles = layout.get("styles", [])
-        if not layout_styles:
-            logger.warning(
-                "Snapshot layout has no styles; computed-style signals "
-                "(visibility, cursor, background-image) will be unavailable."
-            )
-            return {}
-        keys = self.computed_style_keys
-        key_count = len(keys)
-        result = {}
-        for i, node_id in enumerate(node_indices):
-            if i >= len(layout_styles):
-                break
-            style_vals = layout_styles[i]
-            if len(style_vals) < key_count:
-                continue
-            result[node_id] = {
-                keys[j]: (self.strings[v] if v != -1 else "")
-                for j, v in enumerate(style_vals[:key_count])
-            }
-        return result
+        self._read_document(0, parent=-1, frame=None)
+        self.show_selected_options()
 
     def get_string(self, idx):
         return "" if idx == -1 else self.strings[idx]
+
+    def _read_document(self, doc_index, parent, frame):
+        """
+        Add one snapshot document below tree node `parent`. `frame` is the box
+        of the iframe showing it in page coordinates (None for the page itself).
+        """
+        doc = self.snapshot["documents"][doc_index]
+        nodes = doc["nodes"]
+        backend_ids = nodes.get("backendNodeId")
+        attributes = nodes.get("attributes", [])
+        index = []  # snapshot node index -> tree index; None for left out nodes
+        for i, node_parent in enumerate(nodes["parentIndex"]):
+            tree_parent = index[node_parent] if node_parent != -1 else parent
+            tag = self.get_string(nodes["nodeName"][i]).lower()
+            # Pseudo-elements (::before, ::marker) are generated by CSS, not page content.
+            if tree_parent is None or tag.startswith("::"):
+                index.append(None)
+                continue
+            flat = attributes[i] if attributes else []
+            attrs = {self.get_string(flat[j]): self.get_string(flat[j + 1]) for j in range(0, len(flat) - 1, 2)}
+            index.append(self.add_node(
+                nodes["nodeType"][i],
+                tree_parent,
+                tag=tag,
+                text=self.get_string(nodes["nodeValue"][i]),
+                attrs=attrs,
+                node_id=backend_ids[i] if backend_ids else len(self.ids),
+            ))
+
+        self.clickable_ids.update(index[i] for i in _rare_indices(nodes.get("isClickable")) if index[i] is not None)
+        self._read_layout(doc.get("layout", {}), index, frame)
+        self._read_form_state(nodes, index)
+
+        content = nodes.get("contentDocumentIndex") or {}
+        for i, child_doc in zip(content.get("index", []), content.get("value", [])):
+            # Child bounds are relative to the frame; an unshown frame shows nothing.
+            box = self.visible_map.get(index[i], (0, 0, 0, 0))
+            self._read_document(child_doc, index[i], box)
+
+    def _read_layout(self, layout, index, frame):
+        """Boxes (positive size, in page coordinates, cut to the frame) and computed styles."""
+        node_indices = layout.get("nodeIndex", [])
+        bounds = layout.get("bounds", [])
+        styles = layout.get("styles", [])
+        if len(bounds) != len(node_indices):
+            logger.warning("Node bounding might not have been determined correctly.")
+        keys = self.computed_style_keys
+        for k, i in enumerate(node_indices):
+            if index[i] is None:
+                continue
+            if k < len(bounds):
+                box = _in_frame(bounds[k], frame)
+                if box[2] > 0 and box[3] > 0:
+                    self.visible_map[index[i]] = box
+            if k < len(styles) and len(styles[k]) >= len(keys):
+                self.styles_map[index[i]] = {key: self.get_string(v) for key, v in zip(keys, styles[k])}
+
+    def _read_form_state(self, nodes, index):
+        """
+        Write the current state into attributes: the typed value of text
+        fields, checked boxes, and selected options (replacing the HTML
+        default the attributes hold).
+        """
+        values = nodes.get("inputValue") or {}
+        for i, value in zip(values.get("index", []), values.get("value", [])):
+            node = index[i]
+            if self.tags[node] == "textarea" or (
+                    self.tags[node] == "input"
+                    and self.attrs[node].get("type", "").lower() not in ("checkbox", "radio")):
+                self.attrs[node]["value"] = self.get_string(value)
+        for i in _rare_indices(nodes.get("inputChecked")):
+            self.attrs[index[i]]["checked"] = ""
+        for node in index:
+            if node is not None and self.tags[node] == "option":
+                self.attrs[node].pop("selected", None)
+        for i in _rare_indices(nodes.get("optionSelected")):
+            self.attrs[index[i]]["selected"] = ""
+
+
+def _rare_indices(data):
+    """Indices of a CDP rare boolean ({'index': [...]}; older captures use a list)."""
+    if isinstance(data, dict):
+        return data.get("index", [])
+    if isinstance(data, list):
+        return [i for i, v in enumerate(data) if v]
+    return []
+
+
+def _in_frame(bounds, frame):
+    """A box in page coordinates, cut to the frame box (None for the page itself)."""
+    x, y, w, h = bounds
+    if frame is None:
+        return x, y, w, h
+    fx, fy, fw, fh = frame
+    left, top = max(fx + x, fx), max(fy + y, fy)
+    right, bottom = min(fx + x + w, fx + fw), min(fy + y + h, fy + fh)
+    return left, top, max(right - left, 0), max(bottom - top, 0)
