@@ -1,4 +1,4 @@
-"""LLM web navigation without a model or a browser: reply parsing, element targeting, history."""
+"""Web agent without a model or a browser: reply parsing, element targeting, history."""
 
 import io
 import json
@@ -7,7 +7,8 @@ import logging
 import pytest
 from PIL import Image
 
-from llm_web_navigation import (
+from page_extractor.constants import COMPUTED_STYLE_KEYS
+from web_agent import (
     Agent,
     Observation,
     TurnError,
@@ -15,9 +16,10 @@ from llm_web_navigation import (
     parse_reply,
     to_browser_action,
 )
-from page_extractor.constants import COMPUTED_STYLE_KEYS
 
 VIEWPORT = {"width": 200, "height": 100}
+LLM_STATS = {"preprocess_s": 0.01, "first_token_s": 0.1, "generate_s": 0.5,
+             "prompt_tokens": 100, "reply_tokens": 10, "gpu_peak_gb": None}
 
 
 class FakeModel:
@@ -30,7 +32,7 @@ class FakeModel:
 
     def generate(self, messages):
         self.prompts.append(json.dumps(messages))
-        return self.replies.pop(0)
+        return self.replies.pop(0), LLM_STATS
 
 
 class FakeClient:
@@ -143,7 +145,7 @@ def test_history_is_kept_while_the_model_asks(tmp_path, monkeypatch):
         '{"action_type": "click", "element": "7"}',
         '{"answer": "Bought."}',
     ])
-    assert agent.turn("buy it") == "[ask] Which one?"
+    assert agent.turn("buy it").splitlines()[0] == "[ask] Which one?"
     assert agent.history == [("user", "buy it"), ("assistant", "Which one?")]
 
     assert agent.turn("the red one").startswith("[error]")
@@ -162,15 +164,28 @@ def test_history_is_kept_while_the_model_asks(tmp_path, monkeypatch):
 def test_failed_action_keeps_only_the_user_message(tmp_path, monkeypatch):
     agent, _, _ = _agent(tmp_path, monkeypatch, ['{"action_type": "click", "element": "7"}'],
                          execute_result=(False, "click failed: page closed"))
-    assert agent.turn("click buy") == "[error] click failed: page closed"
+    assert agent.turn("click buy").splitlines()[0] == "[error] click failed: page closed"
     assert agent.history == [("user", "click buy")]
 
 
 def test_answer_clears_history(tmp_path, monkeypatch):
     agent, _, _ = _agent(tmp_path, monkeypatch, ['{"ask": "Which?"}', '{"answer": "It costs 5 EUR."}'])
     agent.turn("price?")
-    assert agent.turn("the first") == "[answer] It costs 5 EUR."
+    assert agent.turn("the first").splitlines()[0] == "[answer] It costs 5 EUR."
     assert agent.history == []
+
+
+def test_target_element_is_logged_and_shown(tmp_path, monkeypatch):
+    agent, _, _ = _agent(tmp_path, monkeypatch, ['{"action_type": "click", "element": "7"}'])
+    agent.observe = lambda turn_dir: Observation(
+        "<button>Buy</button>", {"7": (10, 20, 40, 20)}, VIEWPORT,
+        elements={"7": '<button data-node-id="7" data-bounds="10,20,40,20">Buy'})
+    shown = agent.turn("buy").splitlines()
+    assert shown[1] == '  element: <button data-node-id="7" data-bounds="10,20,40,20">Buy'
+    log = json.loads((agent.session_dir / "000" / "result.json").read_text(encoding="utf-8"))
+    assert log["element"] == '<button data-node-id="7" data-bounds="10,20,40,20">Buy'
+    assert shown[2].startswith("  time ") and "llm " in shown[2] and "action " in shown[2]
+    assert {"llm_s", "action_s", "total_s", "ram_gb"} <= log["stats"].keys()
 
 
 def test_turn_is_logged(tmp_path, monkeypatch):
@@ -178,7 +193,9 @@ def test_turn_is_logged(tmp_path, monkeypatch):
     agent.turn("is there a buy button?")
     turn_dir = agent.session_dir / "000"
     log = json.loads((turn_dir / "result.json").read_text(encoding="utf-8"))
+    stats = log.pop("stats")
     assert log == {"query": "is there a buy button?", "reply": '{"answer": "Yes."}', "parsed": {"answer": "Yes."}}
+    assert stats["prompt_tokens"] == 100 and stats["total_s"] >= 0 and stats["ram_gb"] > 0
     assert json.loads((turn_dir / "prompt.json").read_text(encoding="utf-8"))[0]["role"] == "system"
 
 
@@ -214,10 +231,14 @@ def test_observe_extracts_tree_bounds_and_crops(tmp_path, make_snapshot):
     turn_dir = tmp_path / "turn"
     turn_dir.mkdir()
     page = agent.observe(turn_dir)
+    assert {"snapshot_s", "screenshot_s", "extraction_s"} <= agent.stats.keys()
 
     assert "Search" in page.tree_html and "<img" in page.tree_html
     assert (10, 10, 60, 20) in page.bounds.values()
     [(img_id, crop_path)] = page.crops
     assert page.bounds[img_id] == (100, 10, 30, 30)
     assert Image.open(crop_path).size == (30, 30)
-    assert (turn_dir / "tree.html").exists() and (turn_dir / "screenshot.png").exists()
+    button_id = next(node for node, box in page.bounds.items() if box == (10, 10, 60, 20))
+    assert page.elements[button_id].startswith("<button") and page.elements[button_id].endswith(">Search")
+    for name in ("tree.html", "screenshot.png", "annotated.png"):
+        assert (turn_dir / name).exists()

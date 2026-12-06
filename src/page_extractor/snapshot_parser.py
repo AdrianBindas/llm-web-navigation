@@ -15,8 +15,10 @@ class SnapshotParser(PageTree):
     snapshot has none.
 
     The content of an iframe is a separate snapshot document; it is attached
-    under its <iframe> element, with boxes moved to page coordinates and cut
-    to the frame, so only the part shown in the frame stays visible.
+    under its <iframe> element, with boxes moved to viewport coordinates and
+    cut to the frame, so only the part shown in the frame stays visible.
+    Boxes of every document are moved by its scroll offset, so they match the
+    viewport screenshot of a scrolled page.
     """
 
     def __init__(self, snapshot, viewport=None, computed_style_keys=None):
@@ -35,7 +37,7 @@ class SnapshotParser(PageTree):
     def _read_document(self, doc_index, parent, frame):
         """
         Add one snapshot document below tree node `parent`. `frame` is the box
-        of the iframe showing it in page coordinates (None for the page itself).
+        of the iframe showing it in viewport coordinates (None for the page itself).
         """
         doc = self.snapshot["documents"][doc_index]
         nodes = doc["nodes"]
@@ -61,7 +63,8 @@ class SnapshotParser(PageTree):
             ))
 
         self.clickable_ids.update(index[i] for i in _rare_indices(nodes.get("isClickable")) if index[i] is not None)
-        self._read_layout(doc.get("layout", {}), index, frame)
+        scroll = (doc.get("scrollOffsetX", 0), doc.get("scrollOffsetY", 0))
+        self._read_layout(doc.get("layout", {}), index, frame, scroll)
         self._read_form_state(nodes, index)
 
         content = nodes.get("contentDocumentIndex") or {}
@@ -70,8 +73,8 @@ class SnapshotParser(PageTree):
             box = self.visible_map.get(index[i], (0, 0, 0, 0))
             self._read_document(child_doc, index[i], box)
 
-    def _read_layout(self, layout, index, frame):
-        """Boxes (positive size, in page coordinates, cut to the frame) and computed styles."""
+    def _read_layout(self, layout, index, frame, scroll):
+        """Boxes (positive size, in viewport coordinates, cut to the frame) and computed styles."""
         node_indices = layout.get("nodeIndex", [])
         bounds = layout.get("bounds", [])
         styles = layout.get("styles", [])
@@ -82,7 +85,7 @@ class SnapshotParser(PageTree):
             if index[i] is None:
                 continue
             if k < len(bounds):
-                box = _in_frame(bounds[k], frame)
+                box = _in_frame(bounds[k], frame, scroll)
                 if box[2] > 0 and box[3] > 0:
                     self.visible_map[index[i]] = box
             if k < len(styles) and len(styles[k]) >= len(keys):
@@ -119,9 +122,13 @@ def _rare_indices(data):
     return []
 
 
-def _in_frame(bounds, frame):
-    """A box in page coordinates, cut to the frame box (None for the page itself)."""
+def _in_frame(bounds, frame, scroll):
+    """
+    A box of a document scrolled by `scroll` in viewport coordinates, cut to
+    the frame box (None for the page itself).
+    """
     x, y, w, h = bounds
+    x, y = x - scroll[0], y - scroll[1]
     if frame is None:
         return x, y, w, h
     fx, fy, fw, fh = frame

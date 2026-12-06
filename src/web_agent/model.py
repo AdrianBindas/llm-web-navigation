@@ -1,6 +1,7 @@
 """A local chat model loaded with transformers."""
 
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +51,19 @@ class LocalModel:
         self._model = model.to(self.device).eval()
 
     def generate(self, messages):
-        """Return the model's reply to chat messages, without the prompt."""
+        """
+        Return the model's reply to chat messages, without the prompt, and its
+        stats: seconds spent preparing the input (chat template, images,
+        tokenizing), until the first new token and generating in total; prompt
+        and reply tokens; peak GPU memory.
+        """
         self.load()
         import torch
 
+        cuda = str(self.device).startswith("cuda")
+        if cuda:
+            torch.cuda.reset_peak_memory_stats()
+        start = time.perf_counter()
         if self.supports_vision:
             from qwen_vl_utils import process_vision_info
 
@@ -70,13 +80,40 @@ class LocalModel:
             inputs = self._processor([text], return_tensors="pt")
             tokenizer = self._processor
         inputs = {key: value.to(self.device) for key, value in inputs.items()}
+        prepared = time.perf_counter()
 
         sampling = {"do_sample": True, "temperature": self.temperature} if self.temperature > 0 else {"do_sample": False}
+        first_token = _FirstTokenTimer()
         with torch.inference_mode():
             output = self._model.generate(**inputs, max_new_tokens=self.max_new_tokens,
-                                          pad_token_id=tokenizer.pad_token_id, **sampling)
+                                          pad_token_id=tokenizer.pad_token_id, streamer=first_token, **sampling)
+        done = time.perf_counter()
         prompt_length = inputs["input_ids"].shape[1]
-        return tokenizer.decode(output[0, prompt_length:], skip_special_tokens=True).strip()
+        stats = {
+            "preprocess_s": prepared - start,
+            "first_token_s": first_token.time - prepared if first_token.time else None,
+            "generate_s": done - prepared,
+            "prompt_tokens": prompt_length,
+            "reply_tokens": output.shape[1] - prompt_length,
+            "gpu_peak_gb": torch.cuda.max_memory_allocated() / 1e9 if cuda else None,
+        }
+        return tokenizer.decode(output[0, prompt_length:], skip_special_tokens=True).strip(), stats
+
+
+class _FirstTokenTimer:
+    """A generate() streamer that notes when the first new token comes; the first put() is the prompt."""
+
+    def __init__(self):
+        self.puts = 0
+        self.time = None
+
+    def put(self, value):
+        self.puts += 1
+        if self.puts == 2:
+            self.time = time.perf_counter()
+
+    def end(self):
+        pass
 
 
 def _as_blocks(message):

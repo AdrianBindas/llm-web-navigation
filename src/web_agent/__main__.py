@@ -1,8 +1,8 @@
 """Control a website with a local LLM.
 
     uv run browser-server --headed
-    uv run web-navigation
-    uv run web-navigation --config configs/web_navigation.yaml --url https://www.wikipedia.org
+    uv run web-agent
+    uv run web-agent --config configs/web_agent.yaml --url https://www.wikipedia.org
 """
 
 import argparse
@@ -16,7 +16,7 @@ from .browser_client import BrowserClient, BrowserError
 from .model import LocalModel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "web_navigation.yaml"
+DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "web_agent.yaml"
 
 
 def build_parser():

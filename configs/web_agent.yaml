@@ -1,8 +1,8 @@
 # Control a website with a local LLM.
 #
 #   uv run browser-server --headed
-#   uv run web-navigation
-#   uv run web-navigation --config configs/web_navigation.yaml --url https://www.wikipedia.org
+#   uv run web-agent
+#   uv run web-agent --config configs/web_agent.yaml --url https://www.wikipedia.org
 
 browser:
   server_url: http://127.0.0.1:8000
@@ -19,4 +19,4 @@ model:
 use_images: true
 
 # A relative path is resolved against the project root.
-output_dir: outputs/web_navigation
+output_dir: outputs/web_agent

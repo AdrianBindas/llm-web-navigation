@@ -10,6 +10,11 @@ VIEWPORT = {"width": 1280, "height": 800}
 # reads the snapshot's styles by this list.
 COMPUTED_STYLE_KEYS = ["display", "visibility", "opacity", "cursor", "background-image"]
 
-# Keep cross-origin iframes in the page's process, so the DOM snapshot
-# includes their content.
-CHROME_ARGS = ["--disable-site-isolation-trials", "--disable-features=IsolateOrigins,site-per-process"]
+CHROME_ARGS = [
+    # Keep cross-origin iframes in the page's process, so the DOM snapshot
+    # includes their content.
+    "--disable-site-isolation-trials", "--disable-features=IsolateOrigins,site-per-process",
+    # A headed window on a scaled display would otherwise report DOM snapshot
+    # boxes in screen pixels instead of the CSS pixels of the screenshot.
+    "--force-device-scale-factor=1",
+]

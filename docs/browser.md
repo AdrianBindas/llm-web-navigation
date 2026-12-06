@@ -85,6 +85,13 @@ A point outside the viewport is an error.
 
 ### Browser and launch
 - Installed Chrome (`channel="chrome"`), headless by default.
+- Headless, the page has the fixed `--viewport` size. Headed, the window
+  opens with a page area of that size and the page follows the window when
+  the user resizes it; `/snapshot` returns the current viewport and points are
+  checked against it.
+- Chrome is started with `--force-device-scale-factor=1`: a headed window on
+  a scaled display (e.g. 200 % in Windows) would otherwise report DOM snapshot
+  boxes in screen pixels, twice the CSS pixels of the screenshot.
 - The server starts with `browser-server`; every option is a command-line
   flag (host, port, headless, viewport). `POST /session` takes only the url.
 

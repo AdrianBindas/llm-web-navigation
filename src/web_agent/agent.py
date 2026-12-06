@@ -4,10 +4,13 @@ import io
 import json
 import logging
 import re
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+import psutil
 from PIL import Image
 from pydantic import ValidationError
 
@@ -34,6 +37,17 @@ class Observation:
     viewport: dict
     # (data-node-id, crop path)
     crops: list = field(default_factory=list)
+    # data-node-id -> the element as written in the tree
+    elements: dict = field(default_factory=dict)
+
+
+def describe(tag):
+    """The element as in the tree: its start tag with attributes, then its text (cut to 100 characters)."""
+    attrs = "".join(f' {key}="{value}"' for key, value in tag.attrs.items())
+    text = tag.get_text(" ", strip=True)
+    if len(text) > 100:
+        text = text[:100] + "..."
+    return f"<{tag.name}{attrs}>{text}"
 
 
 def parse_reply(raw):
@@ -72,6 +86,33 @@ def to_browser_action(reply, bounds, viewport):
         raise TurnError(f"invalid action: {'; '.join(problems)}") from None
 
 
+@contextmanager
+def timed(stats, name):
+    """Add the seconds the block takes to stats[name]."""
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        stats[name] = time.perf_counter() - start
+
+
+def format_stats(stats):
+    """One line of the turn's times (seconds) and memory."""
+    def seconds(key):
+        return f"{stats[key]:.2f}" if stats.get(key) is not None else "-"
+
+    parts = [f"snapshot {seconds('snapshot_s')}", f"screenshot {seconds('screenshot_s')}",
+             f"extraction {seconds('extraction_s')}",
+             (f"llm {seconds('llm_s')} (input {seconds('preprocess_s')}, first token {seconds('first_token_s')}, "
+              f"{stats.get('prompt_tokens')} -> {stats.get('reply_tokens')} tokens)")]
+    if "action_s" in stats:
+        parts.append(f"action {seconds('action_s')}")
+    memory = f"RAM {stats['ram_gb']:.1f} GB"
+    if stats.get("gpu_peak_gb") is not None:
+        memory += f", GPU peak {stats['gpu_peak_gb']:.1f} GB"
+    return f"  time {seconds('total_s')} s: {', '.join(parts)} | {memory}"
+
+
 class Agent:
     """
     Turns user messages into one model reply each. The conversation is kept
@@ -89,35 +130,48 @@ class Agent:
         self.history = []
         self.session_dir = Path(output_dir) / datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
         self.turns = 0
+        # Times and memory of the current turn
+        self.stats = {}
 
     def observe(self, turn_dir):
-        snapshot = self.client.snapshot()
-        screenshot = self.client.screenshot()
-        (turn_dir / "screenshot.png").write_bytes(screenshot)
+        with timed(self.stats, "snapshot_s"):
+            snapshot = self.client.snapshot()
+        with timed(self.stats, "screenshot_s"):
+            screenshot = self.client.screenshot()
+        with timed(self.stats, "extraction_s"):
+            return self._extract(turn_dir, snapshot, screenshot)
 
-        extractor = PageExtractor(output_config=OutputConfig(html_path=None, annotated_path=None),
+    def _extract(self, turn_dir, snapshot, screenshot):
+        (turn_dir / "screenshot.png").write_bytes(screenshot)
+        extractor = PageExtractor(output_config=OutputConfig(html_path=None, annotated_path=turn_dir / "annotated.png"),
                                   computed_style_keys=snapshot["computed_styles"])
-        result = extractor.extract(dom=snapshot["snapshot"], viewport=snapshot["viewport"])
+        result = extractor.extract(dom=snapshot["snapshot"], screenshot=screenshot, viewport=snapshot["viewport"])
         (turn_dir / "tree.html").write_text(result.html, encoding="utf-8")
 
+        tags = result.soup.find_all(attrs={"data-node-id": True})
         bounds = {tag["data-node-id"]: tuple(int(v) for v in tag["data-bounds"].split(","))
-                  for tag in result.soup.find_all(attrs={"data-node-id": True, "data-bounds": True})}
+                  for tag in tags if tag.get("data-bounds")}
+        elements = {tag["data-node-id"]: describe(tag) for tag in tags}
         crops = []
         if self.use_images:
             crop_dir = turn_dir / "crops"
             with Image.open(io.BytesIO(screenshot)) as image:
                 ids = crop_elements(image.convert("RGB"), result.soup, result.parser, crop_dir)
             crops = [(node_id, crop_dir / f"{node_id}.png") for node_id in ids]
-        return Observation(result.html, bounds, snapshot["viewport"], crops)
+        return Observation(result.html, bounds, snapshot["viewport"], crops, elements)
 
     def turn(self, query):
         """Handle one user message; return the text to show the user."""
+        start = time.perf_counter()
+        self.stats = {}
         turn_dir = self.session_dir / f"{self.turns:03d}"
         self.turns += 1
         turn_dir.mkdir(parents=True, exist_ok=True)
         page = self.observe(turn_dir)
         messages = build_messages(query, page.tree_html, page.crops, self.history)
-        raw = self.model.generate(messages)
+        with timed(self.stats, "llm_s"):
+            raw, llm_stats = self.model.generate(messages)
+        self.stats.update(llm_stats)
         log = {"query": query, "reply": raw}
         try:
             reply = parse_reply(raw)
@@ -129,9 +183,12 @@ class Agent:
                 self.history += [("user", query), ("assistant", reply["ask"])]
                 shown = f"[ask] {reply['ask']}"
             else:
+                if str(reply.get("element")) in page.elements:
+                    log["element"] = page.elements[str(reply["element"])]
                 action = to_browser_action(reply, page.bounds, page.viewport)
                 log["action"] = action.model_dump(exclude_none=True)
-                ok, error = self.client.execute(log["action"])
+                with timed(self.stats, "action_s"):
+                    ok, error = self.client.execute(log["action"])
                 if not ok:
                     raise TurnError(error)
                 self.history.clear()
@@ -140,7 +197,13 @@ class Agent:
             self.history.append(("user", query))
             log["error"] = str(exc)
             shown = f"[error] {exc}"
+        if "element" in log:
+            shown += f"\n  element: {log['element']}"
 
         (turn_dir / "prompt.json").write_text(json.dumps(messages, indent=2), encoding="utf-8")
+        self.stats["total_s"] = time.perf_counter() - start
+        self.stats["ram_gb"] = psutil.Process().memory_info().rss / 1e9
+        log["stats"] = {key: round(value, 3) if isinstance(value, float) else value
+                        for key, value in self.stats.items()}
         (turn_dir / "result.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
-        return shown
+        return f"{shown}\n{format_stats(self.stats)}"

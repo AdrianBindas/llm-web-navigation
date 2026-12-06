@@ -34,9 +34,10 @@ else AX tree.
   DOM snapshot it would only add resolved names (`aria-labelledby`,
   `<label for>`) and inherited states.
 
-DOM snapshot details: each iframe's content is a separate snapshot document;
-it is attached under its `<iframe>` element, with boxes moved to page
-coordinates and cut to the frame. The current state of form fields replaces
+DOM snapshot details: boxes are moved by the document's scroll offset, so they
+are in the coordinates of the viewport screenshot. Each iframe's content is a
+separate snapshot document; it is attached under its `<iframe>` element, with
+boxes moved to viewport coordinates and cut to the frame. The current state of form fields replaces
 the HTML defaults: typed text as `value`, ticked boxes as `checked`, chosen
 options as `selected`. Pseudo-elements (`::before`, `::marker`) are left out.
 

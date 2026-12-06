@@ -1,4 +1,4 @@
-"""Control a website with a local LLM, one model reply per user message (see docs/web-navigation.md)."""
+"""Control a website with a local LLM, one model reply per user message (see docs/web-agent.md)."""
 
 from .agent import Agent, Observation, TurnError, parse_reply, to_browser_action
 from .browser_client import BrowserClient, BrowserError

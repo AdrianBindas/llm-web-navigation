@@ -55,6 +55,21 @@ def test_parser_is_structural_only():
     assert not hasattr(SnapshotParser, "has_direct_content")
 
 
+def test_boxes_are_moved_by_the_scroll_offset(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0},
+        {"name": "div", "type": 1, "parent": 0},
+    ]
+    snap = make_snapshot(spec, {1: (10, 100, 100, 30), 2: (10, 1000, 100, 30)})
+    snap["documents"][0]["scrollOffsetY"] = 900
+    parser = SnapshotParser(snap, viewport={"width": 1280, "height": 800})
+    assert parser.visible_map[1] == (10, -800, 100, 30)
+    assert parser.visible_map[2] == (10, 100, 100, 30)
+    assert visibility(parser, 1) is False
+    assert visibility(parser, 2) is True
+
+
 # --- Labels on a DOM snapshot ----------------------------------------------
 
 
