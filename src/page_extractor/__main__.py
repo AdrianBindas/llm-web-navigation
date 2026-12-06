@@ -4,6 +4,7 @@ action predictor, from a live URL or from stored DOM snapshot / HTML / AX tree.
     uv run page-extractor https://www.bilibili.com/
     uv run page-extractor https://www.bilibili.com/ --html-path out/page.txt --headed
     uv run page-extractor --html page.html --ax ax_tree.json --screenshot screenshot.png
+    uv run page-extractor --parquet data/datasets/weblinx/single_step.parquet data/datasets/weblinx/multi_step.parquet --output-dir data/extracted
 
 Relative output paths are resolved against the project root.
 """
@@ -15,6 +16,8 @@ import json
 import sys
 from pathlib import Path
 
+from .batch import extract_parquets
+from .constants import OUTPUT_DIR
 from .page_extractor import OutputConfig, PageExtractor
 
 
@@ -28,6 +31,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dom", type=Path, help="Stored DOM snapshot (JSON) to extract instead of a URL.")
     parser.add_argument("--html", type=Path, help="Stored HTML to extract instead of a URL.")
     parser.add_argument("--ax", type=Path, help="Stored WebChain AX tree (JSON) to extract instead of a URL.")
+    parser.add_argument("--parquet", type=Path, nargs="+",
+                        help="dataset_import parquet files: extract every step once into a parquet with "
+                             "tree files and screenshot crops in --output-dir/<dataset> (see page_extractor.batch).")
+    parser.add_argument("--output-dir", type=Path, help="Output directory of --parquet.")
     parser.add_argument("--screenshot", type=Path,
                         help="Screenshot of the stored page: sets the viewport and is annotated.")
     parser.add_argument("--html-path", default=defaults.html_path,
@@ -44,6 +51,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     cli = build_parser()
     args = cli.parse_args(argv)
+    if args.parquet:
+        if args.output_dir is None:
+            cli.error("--parquet needs --output-dir")
+        for path in extract_parquets(args.parquet, OUTPUT_DIR / args.output_dir):
+            print(f"Wrote {path}", file=sys.stderr)
+        return 0
     stored = (args.dom, args.html, args.ax)
     if (args.url is None) == all(path is None for path in stored):
         cli.error("give either a URL or at least one of --dom, --html, --ax")

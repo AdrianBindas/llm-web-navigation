@@ -105,6 +105,9 @@ or evaluated on.
 - Mind2Web screenshots show the whole page, not only the viewport.
 - Aguvis keeps only the steps it annotated; a trajectory missing a step is
   invalid in multi-step.
+- Mind2Web leaves out the trajectories in Aguvis multi-step, so each step is
+  stored once and Aguvis, which adds reasoning, has priority. Aguvis must be
+  converted first (`convert all` does).
 
 **WebLINX**
 - A scroll's motion is the scrolled amount.

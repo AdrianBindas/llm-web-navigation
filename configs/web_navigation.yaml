@@ -1,0 +1,22 @@
+# Control a website with a local LLM.
+#
+#   uv run browser-server --headed
+#   uv run web-navigation
+#   uv run web-navigation --config configs/web_navigation.yaml --url https://www.wikipedia.org
+
+browser:
+  server_url: http://127.0.0.1:8000
+  start_url: https://www.google.com
+
+model:
+  name: Qwen/Qwen3.5-2B   # Hugging Face id
+  device: auto            # cuda if available, else cpu
+  max_new_tokens: 256
+  temperature: 0.0
+  enable_thinking: false  # Qwen3 chat template flag; the reply is only the JSON object
+
+# Send crops of images and icons to the model; ignored with a warning when it has no vision.
+use_images: true
+
+# A relative path is resolved against the project root.
+output_dir: outputs/web_navigation

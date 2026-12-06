@@ -96,3 +96,28 @@ The rules only remove and unwrap elements, so every output element is an input
 element with the same id. Without a DOM snapshot most plain `div`/`span`
 elements are of unknown interactibility and stay, so HTML and AX pages are
 pruned far less than DOM snapshots.
+
+## Batch extraction and crops
+`uv run page-extractor --parquet data/datasets/<name>/single_step.parquet data/datasets/<name>/multi_step.parquet --output-dir <dir>`
+extracts every step of `dataset_import` parquet files (`batch.py`). A step in
+several of the given files is extracted once. Output goes to `<dir>/<name>/`
+(a relative `<dir>` is resolved against the project root):
+
+- the pruned tree, in the same format as a single extraction, as
+  `trees/<trajectory>/<step>.html`;
+- crops of elements with visual content from the screenshot as
+  `crops/<trajectory>/<step>/<element_id>.png`: media (`img`, `svg`, `video`,
+  `canvas`), `role="img"`, and icon-only controls (interactible by the
+  interactibility label, not a form field, no text and no image inside);
+- each input file as `<file>.parquet` with `tree_path` and `crops` (list of
+  `{element_id, crop_path}`), relative to `<dir>/<name>/`. The other path
+  columns stay relative to the dataset directory.
+
+Boxes are cut to the screenshot; elements without a box get no crop, so
+WebChain (no layout) has none. A step without a page has no tree and no
+crops; a step without a screenshot (e.g. WebLINX screenshots marked broken,
+which the import leaves out) has an empty crop list.
+
+A step whose tree file exists is skipped and its crops are read from disk, so
+an interrupted run continues where it stopped. Delete the output to extract
+again after changing the extractor.

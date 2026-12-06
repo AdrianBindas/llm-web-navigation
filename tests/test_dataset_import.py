@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 from bs4 import BeautifulSoup
 
-from dataset_import import aguvis, weblinx
+from dataset_import import aguvis, mind2web, weblinx
 from dataset_import.common import (
     base_website,
     element_in_tree,
@@ -358,3 +358,24 @@ def test_weblinx_process_page_skips_boxes_of_another_page(tmp_path):
 
 def test_weblinx_bboxes_name():
     assert weblinx.bboxes_name("page-3-1.html") == "bboxes-3.json"
+
+
+def test_mind2web_leaves_out_trajectories_aguvis_keeps(tmp_path):
+    assert mind2web.aguvis_trajectories(tmp_path) == []
+    (tmp_path / "aguvis").mkdir()
+    pl.DataFrame({"trajectory": ["a", "a", "b"]}).write_parquet(tmp_path / "aguvis" / "multi_step.parquet")
+    assert sorted(mind2web.aguvis_trajectories(tmp_path)) == ["a", "b"]
+
+
+def test_mind2web_convert_reports_steps_left_out_for_aguvis(tmp_path, monkeypatch, caplog):
+    (tmp_path / "aguvis").mkdir()
+    pl.DataFrame({"trajectory": ["a"]}).write_parquet(tmp_path / "aguvis" / "multi_step.parquet")
+    raw = pl.DataFrame({"annotation_id": ["a", "a", "b"], "target_action_index": [0, 1, 0]})
+    monkeypatch.setattr(mind2web, "load", lambda raw_dir, full: raw.lazy())
+    monkeypatch.setattr(mind2web, "step", lambda row, out_dir: {
+        "trajectory": row["annotation_id"], "step_index": row["target_action_index"], "gt_action_type": "click"})
+    with caplog.at_level("INFO"):
+        steps = mind2web.convert(tmp_path / "raw", tmp_path / "mind2web")
+    assert steps["trajectory"].to_list() == ["b"]
+    assert "convert Aguvis first" in caplog.text
+    assert "Left out 2 steps in 1 trajectories that Aguvis has." in caplog.text

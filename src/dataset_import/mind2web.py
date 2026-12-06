@@ -8,6 +8,10 @@ trajectories by ``annotation_id``. Every element in the HTML carries a
 The dataset has no step instruction, so steps are multi-step only. It records
 no URLs: the first step's ``step_origin_url`` is inferred from the website name
 (and tagged as such), later ones stay unknown.
+
+Trajectories in the converted Aguvis multi-step file are left out: Aguvis has
+the same steps with a step instruction and chain of thought. Convert Aguvis
+first (``convert all`` does).
 """
 
 from __future__ import annotations
@@ -249,10 +253,24 @@ def step(row: dict, out_dir: Path, dataset: str = "mind2web") -> dict:
     }
 
 
+def aguvis_trajectories(datasets_dir: Path) -> list[str]:
+    """Trajectories Aguvis keeps whole (its multi-step file), or none if Aguvis is not converted."""
+    path = datasets_dir / "aguvis" / "multi_step.parquet"
+    if not path.exists():
+        logger.warning("Aguvis is not converted, so no Mind2Web steps are left out as duplicates.")
+        return []
+    return pl.read_parquet(path, columns=["trajectory"])["trajectory"].unique().to_list()
+
+
 def convert(raw_dir: Path, out_dir: Path, full: bool = False) -> pl.DataFrame:
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
+    logger.warning("Mind2Web leaves out the trajectories in the converted Aguvis output; "
+                   "convert Aguvis first or the result depends on its last conversion.")
+    in_aguvis = pl.col("annotation_id").is_in(aguvis_trajectories(out_dir.parent))
+    skipped = load(raw_dir, full).filter(in_aguvis).select(pl.len(), pl.col("annotation_id").n_unique()).collect()
+    logger.info("Left out %d steps in %d trajectories that Aguvis has.", *skipped.row(0))
     rows = []
-    for batch in load(raw_dir, full).collect_batches(chunk_size=BATCH_ROWS):
+    for batch in load(raw_dir, full).filter(~in_aguvis).collect_batches(chunk_size=BATCH_ROWS):
         rows.extend(step(row, out_dir) for row in batch.iter_rows(named=True))
     return steps_frame(rows)
