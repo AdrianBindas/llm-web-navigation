@@ -29,8 +29,6 @@ dependencies = [
 [project.scripts]
 page-extractor = "page_extractor.__main__:main"
 action-predictor = "action_predictor.__main__:main"
-eval-pipeline = "eval_pipeline_demo:main"
-snapshot-archiver = "snapshot_archiver.__main__:main"
 dataset-import = "dataset_import.__main__:main"
 run-experiment = "run_experiment.__main__:main"
 browser-server = "browser.__main__:main"
@@ -40,7 +38,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/browser", "src/page_extractor", "src/action_predictor", "src/run_experiment", "src/rationale_annotation", "util/snapshot_archiver", "util/dataset_import"]
+packages = ["src/browser", "src/page_extractor", "src/action_predictor", "src/run_experiment", "src/rationale_annotation", "src/dataset_import"]
 
 [[tool.uv.index]]
 name = "pytorch-cu130"
@@ -64,9 +62,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Make both package roots importable under pytest. "src" mirrors the editable
-# install's path entry; "util" hosts standalone CLI utilities (snapshot_archiver).
-pythonpath = ["src", "util"]
+pythonpath = ["src"]
 markers = [
     "qwen: test that loads the real Qwen model (opt-in via --run-qwen).",
     "openrouter: test that calls the real OpenRouter API (opt-in via --run-openrouter).",
