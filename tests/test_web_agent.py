@@ -19,7 +19,8 @@ from web_agent import (
 
 VIEWPORT = {"width": 200, "height": 100}
 LLM_STATS = {"preprocess_s": 0.01, "first_token_s": 0.1, "generate_s": 0.5,
-             "prompt_tokens": 100, "reply_tokens": 10, "gpu_peak_gb": None}
+             "prompt_tokens": 100, "reply_tokens": 10, "tokens_per_s": 22.5, "gpu_peak_gb": None}
+EXECUTED = {"ok": True, "action_s": 0.1, "settle_s": 1.5}
 
 
 class FakeModel:
@@ -36,7 +37,7 @@ class FakeModel:
 
 
 class FakeClient:
-    def __init__(self, snapshot=None, screenshot=None, execute_result=(True, None)):
+    def __init__(self, snapshot=None, screenshot=None, execute_result=EXECUTED):
         self._snapshot = snapshot
         self._screenshot = screenshot
         self.execute_result = execute_result
@@ -129,7 +130,7 @@ def test_messages_without_history_or_crops():
 # --- Agent ---------------------------------------------------------------------
 
 
-def _agent(tmp_path, monkeypatch, replies, execute_result=(True, None)):
+def _agent(tmp_path, monkeypatch, replies, execute_result=EXECUTED):
     model = FakeModel(replies)
     client = FakeClient(execute_result=execute_result)
     agent = Agent(client, model, tmp_path)
@@ -163,7 +164,7 @@ def test_history_is_kept_while_the_model_asks(tmp_path, monkeypatch):
 
 def test_failed_action_keeps_only_the_user_message(tmp_path, monkeypatch):
     agent, _, _ = _agent(tmp_path, monkeypatch, ['{"action_type": "click", "element": "7"}'],
-                         execute_result=(False, "click failed: page closed"))
+                         execute_result={"ok": False, "error": "click failed: page closed"})
     assert agent.turn("click buy").splitlines()[0] == "[error] click failed: page closed"
     assert agent.history == [("user", "click buy")]
 
@@ -184,8 +185,8 @@ def test_target_element_is_logged_and_shown(tmp_path, monkeypatch):
     assert shown[1] == '  element: <button data-node-id="7" data-bounds="10,20,40,20">Buy'
     log = json.loads((agent.session_dir / "000" / "result.json").read_text(encoding="utf-8"))
     assert log["element"] == '<button data-node-id="7" data-bounds="10,20,40,20">Buy'
-    assert shown[2].startswith("  time ") and "llm " in shown[2] and "action " in shown[2]
-    assert {"llm_s", "action_s", "total_s", "ram_gb"} <= log["stats"].keys()
+    assert "22.5 tokens/s" in shown[2] and "execute " in shown[2] and "(action 0.10, settle 1.50)" in shown[2]
+    assert {"llm_s", "execute_s", "action_s", "settle_s", "total_s", "ram_gb"} <= log["stats"].keys()
 
 
 def test_turn_is_logged(tmp_path, monkeypatch):

@@ -101,12 +101,14 @@ def format_stats(stats):
     def seconds(key):
         return f"{stats[key]:.2f}" if stats.get(key) is not None else "-"
 
+    speed = f"{stats['tokens_per_s']:.1f}" if stats.get("tokens_per_s") is not None else "-"
+
     parts = [f"snapshot {seconds('snapshot_s')}", f"screenshot {seconds('screenshot_s')}",
              f"extraction {seconds('extraction_s')}",
              (f"llm {seconds('llm_s')} (input {seconds('preprocess_s')}, first token {seconds('first_token_s')}, "
-              f"{stats.get('prompt_tokens')} -> {stats.get('reply_tokens')} tokens)")]
-    if "action_s" in stats:
-        parts.append(f"action {seconds('action_s')}")
+              f"{stats.get('prompt_tokens')} -> {stats.get('reply_tokens')} tokens, {speed} tokens/s)")]
+    if "execute_s" in stats:
+        parts.append(f"execute {seconds('execute_s')} (action {seconds('action_s')}, settle {seconds('settle_s')})")
     memory = f"RAM {stats['ram_gb']:.1f} GB"
     if stats.get("gpu_peak_gb") is not None:
         memory += f", GPU peak {stats['gpu_peak_gb']:.1f} GB"
@@ -187,10 +189,11 @@ class Agent:
                     log["element"] = page.elements[str(reply["element"])]
                 action = to_browser_action(reply, page.bounds, page.viewport)
                 log["action"] = action.model_dump(exclude_none=True)
-                with timed(self.stats, "action_s"):
-                    ok, error = self.client.execute(log["action"])
-                if not ok:
-                    raise TurnError(error)
+                with timed(self.stats, "execute_s"):
+                    result = self.client.execute(log["action"])
+                if not result["ok"]:
+                    raise TurnError(result["error"])
+                self.stats.update(action_s=result["action_s"], settle_s=result["settle_s"])
                 self.history.clear()
                 shown = f"[action] {json.dumps(log['action'])}"
         except TurnError as exc:

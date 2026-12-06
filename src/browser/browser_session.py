@@ -43,7 +43,7 @@ class BrowserSession:
         network_idle_ms=3000,
         computed_style_keys=None,
     ):
-        self.viewport = viewport or dict(VIEWPORT)
+        self.requested_viewport = viewport or dict(VIEWPORT)
         self.user_agent = user_agent
         self.locale = locale
         self.timezone_id = timezone_id
@@ -71,10 +71,12 @@ class BrowserSession:
             self._browser = self._playwright.chromium.launch(
                 headless=self.headless, channel="chrome", args=CHROME_ARGS,
             )
+            # A headed page follows its window size, so the user can resize it;
+            # the scale factor is fixed by CHROME_ARGS instead.
+            size = {"viewport": self.requested_viewport, "device_scale_factor": 1} if self.headless                 else {"no_viewport": True}
             self._context = self._browser.new_context(
+                **size,
                 user_agent=self.user_agent,
-                viewport=self.viewport,
-                device_scale_factor=1,
                 locale=self.locale,
                 timezone_id=self.timezone_id,
                 java_script_enabled=True,
@@ -86,6 +88,8 @@ class BrowserSession:
             if self.stealth:
                 Stealth().apply_stealth_sync(self.page)
             self._cdp = self._context.new_cdp_session(self.page)
+            if not self.headless:
+                self._fit_window()
         except BaseException:
             self.__exit__(None, None, None)
             raise
@@ -99,6 +103,23 @@ class BrowserSession:
             if self._playwright is not None:
                 self._playwright.stop()
         return False
+
+    @property
+    def viewport(self):
+        """The page area in CSS pixels; a headed page follows its window size."""
+        if self.headless or self.page is None:
+            return self.requested_viewport
+        return self.page.evaluate("({width: innerWidth, height: innerHeight})")
+
+    def _fit_window(self):
+        """Size the window so that its page area is the requested viewport."""
+        frame_width, frame_height = self.page.evaluate("[outerWidth - innerWidth, outerHeight - innerHeight]")
+        window = self._cdp.send("Browser.getWindowForTarget")["windowId"]
+        self._cdp.send("Browser.setWindowBounds", {"windowId": window, "bounds": {"windowState": "normal"}})
+        self._cdp.send("Browser.setWindowBounds", {"windowId": window, "bounds": {
+            "width": self.requested_viewport["width"] + frame_width,
+            "height": self.requested_viewport["height"] + frame_height,
+        }})
 
     @staticmethod
     def _dismiss_dialog(dialog):

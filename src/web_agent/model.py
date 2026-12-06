@@ -55,7 +55,8 @@ class LocalModel:
         Return the model's reply to chat messages, without the prompt, and its
         stats: seconds spent preparing the input (chat template, images,
         tokenizing), until the first new token and generating in total; prompt
-        and reply tokens; peak GPU memory.
+        and reply tokens; tokens per second after the first one; peak GPU
+        memory.
         """
         self.load()
         import torch
@@ -89,12 +90,15 @@ class LocalModel:
                                           pad_token_id=tokenizer.pad_token_id, streamer=first_token, **sampling)
         done = time.perf_counter()
         prompt_length = inputs["input_ids"].shape[1]
+        reply_tokens = output.shape[1] - prompt_length
+        decoding = done - first_token.time if first_token.time else 0
         stats = {
             "preprocess_s": prepared - start,
             "first_token_s": first_token.time - prepared if first_token.time else None,
             "generate_s": done - prepared,
             "prompt_tokens": prompt_length,
-            "reply_tokens": output.shape[1] - prompt_length,
+            "reply_tokens": reply_tokens,
+            "tokens_per_s": (reply_tokens - 1) / decoding if reply_tokens > 1 and decoding > 0 else None,
             "gpu_peak_gb": torch.cuda.max_memory_allocated() / 1e9 if cuda else None,
         }
         return tokenizer.decode(output[0, prompt_length:], skip_special_tokens=True).strip(), stats

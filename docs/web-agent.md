@@ -49,7 +49,7 @@ under the action or error.
 After each reply a line shows how long the turn took and the memory used,
 e.g.
 ```
-  time 6.21 s: snapshot 0.31, screenshot 0.10, extraction 0.42, llm 4.10 (input 0.05, first token 0.62, 1820 -> 25 tokens), action 1.23 | RAM 3.2 GB, GPU peak 8.1 GB
+  time 8.21 s: snapshot 0.31, screenshot 0.10, extraction 0.42, llm 4.10 (input 0.05, first token 0.62, 1820 -> 25 tokens, 7.2 tokens/s), execute 3.23 (action 0.12, settle 3.05) | RAM 3.2 GB, GPU peak 8.1 GB
 ```
 `result.json` keeps the same values under `stats` (seconds, GB):
 
@@ -61,6 +61,7 @@ e.g.
 | `llm_s` | the model call: `preprocess_s` (chat template, images, tokenizing) and `generate_s` |
 | `first_token_s` | from the start of generation to the first new token |
 | `prompt_tokens`, `reply_tokens` | lengths of the input and the reply |
-| `action_s` | `/execute`, including the browser's wait for the page to settle |
+| `tokens_per_s` | generation speed after the first token |
+| `execute_s` | the `/execute` request: `action_s` (the action in the browser) and `settle_s` (the wait for the page to settle after it) |
 | `ram_gb` | resident memory of the agent process (not Chrome) |
 | `gpu_peak_gb` | peak GPU memory of the model call |

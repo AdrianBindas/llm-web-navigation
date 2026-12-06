@@ -97,7 +97,9 @@ A point outside the viewport is an error.
 
 ### Responses
 Success is `{"ok": true}`, with the data of `/snapshot` (`snapshot`,
-`viewport`, `computed_styles`) and `/url` (`url`). `GET /screenshot` returns
+`viewport`, `computed_styles`) and `/url` (`url`). `/execute` adds the seconds
+the action took (`action_s`) and the seconds of the wait for the page to
+settle after it (`settle_s`). `GET /screenshot` returns
 a PNG body. Every error is `{"ok": false, "error": "<message>"}`:
 
 | status | when |

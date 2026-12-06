@@ -34,9 +34,12 @@ class BrowserClient:
         return self._request("GET", "/screenshot").content
 
     def execute(self, action):
-        """Run an action (a dict in the browser's action schema); return (ok, error)."""
-        body = self._request("POST", "/execute", json=action).json()
-        return body["ok"], body.get("error")
+        """
+        Run an action (a dict in the browser's action schema). Return the
+        response: ok, and error or the seconds of the action and of the wait
+        for the page to settle (action_s, settle_s).
+        """
+        return self._request("POST", "/execute", json=action).json()
 
     def terminate(self):
         self._request("POST", "/terminate_session")

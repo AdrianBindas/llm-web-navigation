@@ -6,6 +6,7 @@ is right / down.
 
 import logging
 import math
+import time
 from typing import Literal
 
 from playwright.sync_api import Error as PlaywrightError
@@ -138,17 +139,24 @@ SELECT_TEXT = """function(text) {
 
 
 def execute(session, action):
-    """Carry out action in session; raises ActionError when it fails."""
+    """
+    Carry out action in session; return the seconds the action took and the
+    seconds spent waiting for the page to settle after it. Raises ActionError
+    when it fails.
+    """
     if session.page.is_closed():
         raise ActionError(f"{action.action_type} failed: the session page was closed; terminate the session")
     if action.action_type == "finish":
-        return
+        return {"action_s": 0.0, "settle_s": 0.0}
     try:
+        start = time.perf_counter()
         _perform(session, action)
+        performed = time.perf_counter()
         session.settle()
     except (ActionError, PlaywrightError) as exc:
         logger.info("%s failed", action.action_type, exc_info=True)
         raise ActionError(f"{action.action_type} failed: {first_line(exc)}") from exc
+    return {"action_s": performed - start, "settle_s": time.perf_counter() - performed}
 
 
 def first_line(exc):

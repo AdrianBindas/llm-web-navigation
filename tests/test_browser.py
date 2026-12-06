@@ -74,6 +74,10 @@ def execute(client, **action):
     return response.json()
 
 
+def succeeded(result):
+    return result["ok"] is True and result["action_s"] >= 0 and result["settle_s"] >= 0
+
+
 def hash_of(client):
     return unquote(client.get("/url").json()["url"].partition("#")[2])
 
@@ -166,19 +170,19 @@ def test_unreachable_start_url_leaves_no_session(client):
     ({"action_type": "click", "point": CONFIRM}, "confirm-false"),
 ])
 def test_action(page, action, expected):
-    assert execute(page, **action) == {"ok": True}
+    assert succeeded(execute(page, **action))
     assert hash_of(page) == expected
 
 
 def test_finish_changes_nothing(page, site):
-    assert execute(page, action_type="finish") == {"ok": True}
+    assert succeeded(execute(page, action_type="finish"))
     assert page.get("/url").json()["url"] == f"{site}/page.html"
 
 
 def test_navigate_to_and_back(page, site):
-    assert execute(page, action_type="navigate_to", target_url=f"{site}/page2.html") == {"ok": True}
+    assert succeeded(execute(page, action_type="navigate_to", target_url=f"{site}/page2.html"))
     assert page.get("/url").json()["url"] == f"{site}/page2.html"
-    assert execute(page, action_type="back") == {"ok": True}
+    assert succeeded(execute(page, action_type="back"))
     assert page.get("/url").json()["url"] == f"{site}/page.html"
 
 

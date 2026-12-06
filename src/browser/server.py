@@ -97,12 +97,13 @@ def create_app(**session_options):
     @app.get("/snapshot")
     async def snapshot():
         session = active_session()
-        dom = await on_page("snapshot failed", session.capture_snapshot)
+        # A headed window can be resized, so the viewport is read with the snapshot.
+        dom, viewport = await on_page("snapshot failed", lambda: (session.capture_snapshot(), session.viewport))
         # JSONResponse skips FastAPI's per-value encoding of the large snapshot.
         return JSONResponse({
             "ok": True,
             "snapshot": dom,
-            "viewport": session.viewport,
+            "viewport": viewport,
             "computed_styles": session.computed_style_keys,
         })
 
@@ -120,10 +121,10 @@ def create_app(**session_options):
     async def execute_action(action: Action):
         session = active_session()
         try:
-            await on_page(f"{action.action_type} failed", execute, session, action)
+            timings = await on_page(f"{action.action_type} failed", execute, session, action)
         except ActionError as exc:
             return {"ok": False, "error": str(exc)}
-        return {"ok": True}
+        return {"ok": True, **timings}
 
     @app.post("/terminate_session")
     async def terminate_session():
