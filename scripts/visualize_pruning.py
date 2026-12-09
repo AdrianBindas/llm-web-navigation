@@ -1,8 +1,8 @@
 """Draw a page tree before and after pruning, side by side, as an image.
 
-In the "Before" tree, every element is colored by its decision (pruning.Decision) and
-shows its labels: rendered, shown, interactible and informative. Attributes
-and text that the output leaves out are struck through. Meant for small pages.
+In the "Before" tree, every element shows its labels: visible, interactible and
+informative, and its outline shows whether pruning removes it. Attributes and
+text that the output leaves out are struck through. Meant for small pages.
 
     uv run --with graphviz python scripts/visualize_pruning.py --html page.html -o pruning.png
 
@@ -27,17 +27,23 @@ from page_pruning.pruning import Decision, prune
 
 HIDDEN_ATTRS = {"data-node-id", "data-bounds"}
 MAX_VALUE_LEN = 30
-# fill, border, border style
-STYLES = {
-    Decision.KEPT: ("white", "black", "solid"),
-    Decision.NOT_RENDERED: ("#fde2e2", "#c62828", "dashed"),
-    Decision.NOT_SHOWN: ("#fff3cd", "#b8860b", "dashed"),
-    Decision.NOT_NEEDED: ("#eeeeee", "#757575", "dotted"),
+RED, ORANGE = "#c62828", "#ef6c00"
+OUTLINES = {
+    Decision.KEPT: "black",
+    Decision.NOT_RENDERED: RED,   # deleted with its subtree
+    Decision.NOT_SHOWN: ORANGE,   # dropped
+    Decision.NOT_NEEDED: ORANGE,  # unwrapped
 }
+
+
+def visible(tree, node):
+    """Rendered and shown: not visible when either is no, unknown when shown is."""
+    return shown(tree, node) if rendered(tree, node) else False
+
+
 # Green and purple match the annotated screenshot's plain and interactible boxes.
 LABELS = [
-    ("R", "rendered", rendered, "#424242"),
-    ("S", "shown", shown, "#00c850"),
+    ("V", "visible", visible, "#00c850"),
     ("I", "interactible", interactible, "#aa00dc"),
     ("N", "informative", informative, "#1e88e5"),
 ]
@@ -54,9 +60,12 @@ def badge(letter, value, color):
 LEGEND = (
     '<<table border="0" cellspacing="4"><tr>'
     + "".join(badge(letter, True, color) + f"<td>{name}</td>" for letter, name, _, color in LABELS)
-    + '<td>grey letter: no, ?: unknown</td></tr>'
-    '<tr><td colspan="9">red dashed: deleted (not rendered)    yellow dashed: dropped (not shown)    '
-    'grey dotted: unwrapped (not needed)    struck: left out of the output</td></tr></table>>'
+    + '<td>grey letter: no, ?: unsure</td></tr>'
+    '<tr><td colspan="7">not visible: deleted, unless kept content is inside    '
+    'neither interactible nor informative: unwrapped</td></tr>'
+    f'<tr><td colspan="7"><font color="{RED}">red outline</font>: deleted with its subtree    '
+    f'<font color="{ORANGE}">orange outline</font>: removed or unwrapped    '
+    'struck: left out of the output</td></tr></table>>'
 )
 
 
@@ -75,26 +84,25 @@ def text_row(text, struck=False):
     return f"<s>{text}</s>" if struck else text
 
 
-def box(tree, node, name, rows, style):
+def box(tree, node, name, rows, outline):
     """A graphviz label: the tag with the node's label badges, then one row per attribute or text."""
-    fill, border, border_style = style
     badges = "".join(badge(letter, label_of(tree, node), color) for letter, _, label_of, color in LABELS)
     head = (f'<tr><td><table border="0" cellspacing="1" cellpadding="1"><tr>'
             f'<td><b>&lt;{name}&gt;</b></td>{badges}</tr></table></td></tr>')
     cells = "".join(f'<tr><td align="left">{row}</td></tr>' for row in rows)
     return (f'<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" '
-            f'bgcolor="{fill}" color="{border}" style="{border_style}">{head}{cells}</table>>')
+            f'color="{outline}">{head}{cells}</table>>')
 
 
 def before_label(tree, decisions, node):
-    """An input element in the color of its decision."""
+    """An input element."""
     kept = decisions[node] is Decision.KEPT
-    rows = [attr_row(key, value, struck=kept and key not in KEEP_ATTRS)
+    rows = [attr_row(key, value, struck=not kept or key not in KEEP_ATTRS)
             for key, value in tree.attrs[node].items() if key not in HIDDEN_ATTRS]
     rows += [text_row(tree.texts[child], struck=decisions[child] is not Decision.KEPT)
              for child in tree.children[node]
              if tree.node_types[child] == TEXT_NODE and tree.texts[child].strip()]
-    return box(tree, node, tree.tags[node], rows, STYLES[decisions[node]])
+    return box(tree, node, tree.tags[node], rows, OUTLINES[decisions[node]])
 
 
 def after_label(tree, tag):
@@ -103,7 +111,7 @@ def after_label(tree, tag):
     text = " ".join(str(child) for child in tag.children if isinstance(child, NavigableString)).strip()
     if text:
         rows.append(text_row(text))
-    return box(tree, tree.index_by_id[tag["data-node-id"]], tag.name, rows, STYLES[Decision.KEPT])
+    return box(tree, tree.index_by_id[tag["data-node-id"]], tag.name, rows, OUTLINES[Decision.KEPT])
 
 
 def element_parent(tree, node):
