@@ -1,15 +1,14 @@
 """Shared pytest fixtures and helpers for the page_extractor tests.
 
 Builds minimal synthetic DOMSnapshots (matching the CDP
-DOMSnapshot.captureSnapshot shape) so the parser, builder, and rules can be
+DOMSnapshot.captureSnapshot shape) so the parser, pruning and builder can be
 exercised without a browser.
 """
 
 import pytest
 
-from page_extractor import HtmlBuilder, OutputWriter, SnapshotParser
+from page_extractor import OutputWriter, SnapshotParser, pruned_soup
 from page_extractor.constants import COMPUTED_STYLE_KEYS
-from page_extractor.page_extractor import apply_rules, default_rules
 
 
 def _make_snapshot(nodes_spec, viewport_bounds):
@@ -78,14 +77,10 @@ def make_snapshot():
 
 @pytest.fixture
 def filtered_soup(make_snapshot):
-    """
-    Factory fixture: given a snapshot (and optional rules) return
-    (filtered_soup, parser) after running the builder and rule pipeline.
-    """
-    def _filtered(snap, rules=None):
+    """Factory fixture: given a snapshot, return (pruned soup, parser)."""
+    def _filtered(snap):
         parser = SnapshotParser(snap)
-        soup = HtmlBuilder(parser).to_soup()
-        return apply_rules(soup, parser, rules or default_rules()), parser
+        return pruned_soup(parser), parser
 
     return _filtered
 

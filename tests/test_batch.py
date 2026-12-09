@@ -3,9 +3,8 @@
 import polars as pl
 from PIL import Image
 
-from page_extractor import HtmlBuilder, tree_from_html
+from page_extractor import pruned_soup, tree_from_html
 from page_extractor.batch import crop_targets, extract_parquets
-from page_extractor.page_extractor import apply_rules, default_rules
 
 PAGE = (
     '<html><body>'
@@ -29,7 +28,7 @@ def test_crop_targets_are_images_and_icon_only_controls():
         '<a backend_node_id="8" title="no href"></a>'
         '<input backend_node_id="9" type="button" value="Go">'
     )
-    soup = apply_rules(HtmlBuilder(tree).to_soup(), tree, default_rules())
+    soup = pruned_soup(tree)
     assert [tag["data-node-id"] for tag in crop_targets(soup, tree)] == ["1", "2", "3", "5", "6"]
 
 

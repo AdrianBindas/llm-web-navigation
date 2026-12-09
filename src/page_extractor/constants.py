@@ -29,8 +29,12 @@ ELEMENT_ID_ATTRS = ("backend_node_id", "data-imean-axt-id", "data-element-id")
 AX_ID_ATTR = "data-imean-axt-id"
 
 # Element box "x,y,w,h" in screenshot pixels, written into the HTML by
-# Mind2Web (every element) and by the WebLINX import (rendered elements only).
+# Mind2Web (every element) and by the WebLINX import (elements in the viewport).
 BBOX_ATTR = "bounding_box_rect"
+
+# Id the WebLINX recorder puts on every element. WebLINX recorded the box of
+# every element in the viewport (Lù et al., 2024, appendix A.5).
+WEBLINX_ID_ATTR = "data-webtasks-id"
 
 # Mind2Web attribute names mapped to standard ones.
 RENAMED_ATTRS = {
@@ -49,10 +53,22 @@ VOID_TAGS = {
 }
 
 
-# --- Labels (visibility, interactibility, informativeness) ------------------
+# --- Labels (rendered, shown, interactible, informative) --------------------
 
-# Tags the browser never renders; their subtree is not visible.
-NOT_RENDERED_TAGS = {"head", "script", "style", "link", "meta", "noscript", "template", "base"}
+# Tags the browser never renders, whatever their style (noscript while scripts run).
+NEVER_RENDERED_TAGS = {"noscript", "template"}
+
+# Tags the browser hides with a default display:none, unless the page sets their display.
+DEFAULT_HIDDEN_TAGS = {
+    "head", "script", "style", "link", "meta", "base", "title", "datalist",
+    "area", "param", "rp", "noembed", "noframes", "basefont",
+}
+
+# Table rows and row groups: visibility:collapse hides their cells, whatever the cells' visibility.
+TABLE_ROW_TAGS = {"tr", "thead", "tbody", "tfoot"}
+
+# visibility values that hide a node.
+HIDDEN_VISIBILITY = ("hidden", "collapse")
 
 # Elements that are controls by themselves (a link only with an href).
 INTERACTIVE_TAGS = {"button", "input", "select", "textarea", "option", "label", "summary"}
@@ -64,10 +80,11 @@ INTERACTIVE_ROLES = {
     "combobox", "slider", "searchbox", "textbox", "spinbutton", "treeitem",
 }
 
-# Embedded documents: the frame element itself is neither clicked nor content.
-FRAME_TAGS = {"iframe", "frame", "object", "embed", "applet"}
+# Frames: elements that show another document (or plugin content) in their box.
+# A click inside the box reaches that document, not the frame element.
+FRAME_TAGS = {"iframe", "frame", "object", "embed"}
 
-# Media elements are content by themselves; the parts of an svg drawing belong to it.
+# Media elements are content by themselves.
 MEDIA_TAGS = {"img", "svg", "video", "canvas", "audio"}
 
 # Attributes that name an element.
@@ -86,11 +103,11 @@ STRUCTURE_ROLES = {
 
 # --- Output -----------------------------------------------------------------
 
-# Attributes that keep meaningful information.
+# Page attributes written to the output (HtmlBuilder adds data-node-id,
+# data-bounds and data-interactible itself). Old svg links use xlink:href.
 KEEP_ATTRS = {
-    "href", "src", "alt", "title", "aria-label", "role",
-    "type", "name", "placeholder", "value", "action", "checked",
-    "data-visible", "data-bounds", "data-interactible",
+    "href", "xlink:href", "src", "alt", "title", "aria-label", "role",
+    "type", "name", "placeholder", "value", "action", "checked", "data-visible",
 }
 
 # Maximum length of a kept attribute value; longer values are truncated to keep

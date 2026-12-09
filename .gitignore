@@ -227,6 +227,9 @@ results/*
 excalidraw
 # Downloaded and converted datasets
 data/datasets/
+data/parsed/
 # Hydra and W&B run outputs
 outputs/
 multirun/
+# Thesis text
+thesis

@@ -1,27 +1,25 @@
 """
 Deterministic tests for the page_extractor pipeline.
 
-Uses synthetic DOMSnapshots (see conftest.py) so the parser, builder, and rules
+Uses synthetic DOMSnapshots (see conftest.py) so the parser, pruning and builder
 can be exercised without a browser.
 """
 
 import pytest
 
 from page_extractor import (
-    HtmlBuilder,
-    KeepAttrs,
+    Fate,
     OutputConfig,
     OutputWriter,
-    RemoveInvisible,
-    Rule,
     SnapshotParser,
-    UnwrapUninformative,
-    informativeness,
-    interactibility,
-    visibility,
+    informative,
+    interactible,
+    prune,
+    pruned_soup,
+    rendered,
+    shown,
 )
 from page_extractor.constants import MAX_ATTR_LEN
-from page_extractor.page_extractor import apply_rules, default_rules
 
 DOCUMENT = {"name": "#document", "type": 9, "parent": -1}
 
@@ -43,10 +41,8 @@ def test_styles_map_built_without_computed_styles_key(make_snapshot):
     assert parser.styles_map, "styles map should not be empty"
     assert parser.styles_map[1]["display"] == "none"
     assert parser.styles_map[2]["cursor"] == "pointer"
-    assert parser.is_style_hidden(1) is True
-    assert parser.is_style_hidden(2) is False
-    assert visibility(parser, 1) is False   # display:none
-    assert visibility(parser, 2) is True
+    assert rendered(parser, 1) is False   # display:none
+    assert shown(parser, 2) is True
 
 
 def test_parser_is_structural_only():
@@ -66,8 +62,8 @@ def test_boxes_are_moved_by_the_scroll_offset(make_snapshot):
     parser = SnapshotParser(snap, viewport={"width": 1280, "height": 800})
     assert parser.visible_map[1] == (10, -800, 100, 30)
     assert parser.visible_map[2] == (10, 100, 100, 30)
-    assert visibility(parser, 1) is False
-    assert visibility(parser, 2) is True
+    assert shown(parser, 1) is False
+    assert shown(parser, 2) is True
 
 
 # --- Labels on a DOM snapshot ----------------------------------------------
@@ -94,21 +90,21 @@ LABELLED_PAGE = [
 @pytest.mark.parametrize(
     "node, label, expected",
     [
-        (1, interactibility, True),     # control tag
-        (2, interactibility, True),     # role=button
-        (3, interactibility, True),     # pointer cursor starts here
-        (4, interactibility, False),    # pointer cursor inherited from the parent
-        (6, interactibility, False),    # DOM records handlers and cursors
-        (10, interactibility, True),    # tabindex=0
-        (13, interactibility, False),   # part of an svg drawing
-        (5, informativeness, True),     # media
-        (6, informativeness, False),
-        (7, informativeness, False),    # aria-hidden, despite its text
-        (9, informativeness, True),     # list structure
-        (12, informativeness, True),    # labelled svg
-        (13, informativeness, False),
-        (6, visibility, True),
-        (11, visibility, False),        # box outside the viewport
+        (1, interactible, True),     # control tag
+        (2, interactible, True),     # role=button
+        (3, interactible, True),     # pointer cursor starts here
+        (4, interactible, False),    # pointer cursor inherited from the parent
+        (6, interactible, False),    # DOM records handlers and cursors
+        (10, interactible, True),    # tabindex=0
+        (13, interactible, False),   # part of an svg drawing
+        (5, informative, True),     # media
+        (6, informative, False),
+        (7, informative, False),    # aria-hidden, despite its text
+        (9, informative, True),     # list structure
+        (12, informative, True),    # labelled svg
+        (13, informative, False),
+        (6, shown, True),
+        (11, shown, False),        # box outside the viewport
     ],
 )
 def test_dom_labels(make_snapshot, node, label, expected):
@@ -222,29 +218,6 @@ def test_node_ids_are_backend_node_ids(make_snapshot, filtered_soup):
     assert soup.find("button")["data-node-id"] == "17"
 
 
-# --- Custom rule injection -------------------------------------------------
-
-
-def test_custom_rule_injection(make_snapshot, filtered_soup):
-    class DropButtons(Rule):
-        def __call__(self, soup, parser):
-            for t in soup.find_all("button"):
-                t.decompose()
-            return soup
-
-    spec = [
-        DOCUMENT,
-        {"name": "button", "type": 1, "parent": 0},
-        {"name": "#text", "type": 3, "parent": 1, "value": "Go"},
-    ]
-    snap = make_snapshot(spec, {1: (0, 0, 40, 10)})
-    rules = [
-        RemoveInvisible(), UnwrapUninformative(), DropButtons(), KeepAttrs(),
-    ]
-    soup, _ = filtered_soup(snap, rules)
-    assert "button" not in [t.name for t in soup.find_all(True)]
-
-
 def test_output_writer_unique_boxes(make_snapshot):
     writer = OutputWriter(OutputConfig(unique_boxes=True))
     spec = [
@@ -257,27 +230,12 @@ def test_output_writer_unique_boxes(make_snapshot):
     # identical bounds on both buttons -> unique collapses to 1
     snap = make_snapshot(spec, {1: (5, 5, 10, 10), 3: (5, 5, 10, 10)})
     parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    soup = pruned_soup(parser)
     assert len(writer.extract_boxes(soup)) == 1
 
 
 
 # --- Text positioning ------------------------------------------------------
-
-
-def test_text_node_wrapped_with_own_bounds(make_snapshot):
-    # A laid-out text node is emitted as a span carrying its own bounds.
-    spec = [
-        DOCUMENT,
-        {"name": "div", "type": 1, "parent": 0},
-        {"name": "#text", "type": 3, "parent": 1, "value": "Hi"},
-    ]
-    # Text node (2) has its own tight box, distinct from the div (1).
-    snap = make_snapshot(spec, {1: (0, 0, 100, 40), 2: (5, 12, 20, 16)})
-    parser = SnapshotParser(snap)
-    soup = HtmlBuilder(parser).to_soup()
-    text_span = soup.find(string="Hi").parent
-    assert text_span.get("data-bounds") == "5,12,20,16"
 
 
 def test_orphan_text_without_bounds_dropped(make_snapshot):
@@ -290,7 +248,7 @@ def test_orphan_text_without_bounds_dropped(make_snapshot):
     # Only the div has bounds; the text node has none.
     snap = make_snapshot(spec, {1: (0, 0, 100, 40)})
     parser = SnapshotParser(snap)
-    soup = HtmlBuilder(parser).to_soup()
+    soup = pruned_soup(parser)
     assert "hover-only" not in soup.get_text()
 
 
@@ -305,16 +263,65 @@ def test_hidden_text_with_bounds_dropped(make_snapshot):
     ]
     snap = make_snapshot(spec, {1: (0, 0, 100, 40), 2: (5, 12, 40, 16)})
     parser = SnapshotParser(snap)
-    soup = HtmlBuilder(parser).to_soup()
+    soup = pruned_soup(parser)
     assert "tooltip" not in soup.get_text()
+
+
+def test_visibility_is_inherited_and_can_be_overridden(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0, "styles": {"visibility": "hidden"}},
+        {"name": "span", "type": 1, "parent": 1},
+        {"name": "a", "type": 1, "parent": 1, "styles": {"visibility": "visible"}},
+    ]
+    parser = SnapshotParser(make_snapshot(spec, {1: (0, 0, 100, 40), 2: (0, 0, 50, 20), 3: (50, 0, 50, 20)}))
+    assert shown(parser, 1) is False
+    assert shown(parser, 2) is False
+    assert shown(parser, 3) is True
+
+
+def test_zero_opacity_hides_the_subtree(make_snapshot):
+    # opacity is not inherited, but the subtree is painted with its ancestor's opacity.
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0, "styles": {"opacity": "0"}},
+        {"name": "a", "type": 1, "parent": 1, "styles": {"opacity": "1"}},
+    ]
+    parser = SnapshotParser(make_snapshot(spec, {1: (0, 0, 100, 40), 2: (0, 0, 50, 20)}))
+    assert rendered(parser, 2) is False
+
+
+def test_display_contents_element_shows_its_children(make_snapshot):
+    # <div hidden style="display:contents; opacity:0">: the page's display overrides
+    # hidden, and the element has no box for the opacity to apply to. Its text
+    # carries the element's computed style.
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0, "attrs": [("hidden", "")]},
+        {"name": "#text", "type": 3, "parent": 1, "value": "shown",
+         "styles": {"display": "contents", "opacity": "0"}},
+    ]
+    parser = SnapshotParser(make_snapshot(spec, {2: (0, 0, 50, 20)}))
+    assert shown(parser, 1) is False   # no box of its own
+    assert rendered(parser, 2) and shown(parser, 2) is True
+
+
+def test_collapsed_row_hides_its_cells(make_snapshot):
+    # A cell cannot set visibility back.
+    spec = [
+        DOCUMENT,
+        {"name": "tr", "type": 1, "parent": 0, "styles": {"visibility": "collapse"}},
+        {"name": "td", "type": 1, "parent": 1, "styles": {"visibility": "visible"}},
+    ]
+    parser = SnapshotParser(make_snapshot(spec, {1: (0, 50, 100, 20), 2: (0, 50, 50, 20)}))
+    assert rendered(parser, 2) is False
 
 
 # --- Filtering ---------------------------------------------------------------
 
 
-def prune(make_snapshot, spec, layout):
-    parser = SnapshotParser(make_snapshot(spec, layout))
-    return apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+def pruned(make_snapshot, spec, layout):
+    return pruned_soup(SnapshotParser(make_snapshot(spec, layout)))
 
 
 def test_plain_wrapper_is_unwrapped(make_snapshot):
@@ -324,7 +331,7 @@ def test_plain_wrapper_is_unwrapped(make_snapshot):
         {"name": "span", "type": 1, "parent": 1},
         {"name": "#text", "type": 3, "parent": 2, "value": "label"},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 30, 20), 2: (2, 2, 26, 16), 3: (2, 2, 26, 16)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 30, 20), 2: (2, 2, 26, 16), 3: (2, 2, 26, 16)})
     assert soup.find_all("div") == []
     assert soup.find("span").get_text() == "label"
 
@@ -336,7 +343,7 @@ def test_link_keeps_its_text(make_snapshot):
         {"name": "span", "type": 1, "parent": 1},
         {"name": "#text", "type": 3, "parent": 2, "value": "go"},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (2, 2, 36, 16), 3: (2, 2, 36, 16)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (2, 2, 36, 16), 3: (2, 2, 36, 16)})
     a = soup.find("a")
     assert a.get("href") == "/x"
     assert a.find(string="go") is not None
@@ -349,7 +356,7 @@ def test_nested_controls_both_kept_with_their_bounds(make_snapshot):
         {"name": "button", "type": 1, "parent": 1},
         {"name": "#text", "type": 3, "parent": 2, "value": "buy"},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 50, 30), 2: (5, 5, 40, 20), 3: (7, 7, 30, 14)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 50, 30), 2: (5, 5, 40, 20), 3: (7, 7, 30, 14)})
     a, button = soup.find("a"), soup.find("button")
     assert a.find("button") is button
     assert a.get("data-bounds") == "0,0,50,30"
@@ -365,7 +372,7 @@ def test_invisible_subtree_removed_but_visible_child_kept(make_snapshot):
         {"name": "div", "type": 1, "parent": 0, "attrs": [("title", "card")]},  # 3 no box
         {"name": "button", "type": 1, "parent": 3},                             # 4 shown
     ]
-    soup = prune(make_snapshot, spec, {4: (0, 0, 40, 20)})
+    soup = pruned(make_snapshot, spec, {4: (0, 0, 40, 20)})
     assert [t.get("data-node-id") for t in soup.find_all(True)] == ["3", "4"]
 
 
@@ -375,7 +382,7 @@ def test_aria_hidden_element_unwrapped_but_text_kept(make_snapshot):
         {"name": "div", "type": 1, "parent": 0, "attrs": [("aria-hidden", "true")]},
         {"name": "#text", "type": 3, "parent": 1, "value": "4.5 stars"},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (0, 0, 40, 20)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (0, 0, 40, 20)})
     assert soup.find_all(True) == []
     assert "4.5 stars" in soup.get_text()
 
@@ -387,8 +394,32 @@ def test_svg_is_kept_like_an_image_without_its_drawing(make_snapshot):
         {"name": "svg", "type": 1, "parent": 1},
         {"name": "path", "type": 1, "parent": 2, "attrs": [("d", "M0 0")]},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 20, 20), 2: (2, 2, 16, 16), 3: (2, 2, 16, 16)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 20, 20), 2: (2, 2, 16, 16), 3: (2, 2, 16, 16)})
     assert [t.name for t in soup.find_all(True)] == ["button", "svg"]
+
+
+def test_fate_names_the_question_that_decided(make_snapshot):
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0, "styles": {"display": "none"}},  # 1
+        {"name": "button", "type": 1, "parent": 1},                              # 2 inside 1
+        {"name": "button", "type": 1, "parent": 0},                              # 3 off screen
+        {"name": "div", "type": 1, "parent": 0},                                 # 4 plain wrapper
+        {"name": "button", "type": 1, "parent": 4},                              # 5
+    ]
+    layout = {1: (0, 0, 0, 0), 3: (0, 5000, 40, 20), 4: (0, 0, 40, 20), 5: (0, 0, 40, 20)}
+    fates = prune(SnapshotParser(make_snapshot(spec, layout)))
+    assert fates[1:] == [Fate.NOT_RENDERED, Fate.NOT_RENDERED, Fate.NOT_SHOWN, Fate.NOT_NEEDED, Fate.KEPT]
+
+
+def test_not_shown_element_is_dropped_when_nothing_inside_it_is_kept(make_snapshot):
+    # The shown inner div is unwrapped, so the titled div without a box holds nothing.
+    spec = [
+        DOCUMENT,
+        {"name": "div", "type": 1, "parent": 0, "attrs": [("title", "menu")]},
+        {"name": "div", "type": 1, "parent": 1},
+    ]
+    assert pruned(make_snapshot, spec, {2: (0, 0, 40, 20)}).find_all(True) == []
 
 
 def test_mark_interactible_stamps_flag(make_snapshot):
@@ -397,7 +428,7 @@ def test_mark_interactible_stamps_flag(make_snapshot):
         {"name": "div", "type": 1, "parent": 0, "styles": {"cursor": "pointer"}},
         {"name": "#text", "type": 3, "parent": 1, "value": "x"},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (2, 2, 20, 14)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 40, 20), 2: (2, 2, 20, 14)})
     assert soup.find("div").get("data-interactible") == "true"
 
 
@@ -416,7 +447,7 @@ def test_extract_boxes_with_flags_reports_interactibility(make_snapshot):
         {1: (0, 0, 20, 10), 2: (1, 1, 18, 8), 3: (0, 20, 20, 10), 4: (1, 21, 18, 8)},
     )
     parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    soup = pruned_soup(parser)
     pairs = OutputWriter().extract_boxes_with_flags(soup)
     flags = {box: inter for box, inter in pairs}
     # The button's box is flagged interactible; the plain text box is not.
@@ -441,7 +472,7 @@ def test_js_clickable_detected_via_is_clickable(make_snapshot):
     parser = SnapshotParser(snap)
     # Without the flag it would not be interactible (cursor:auto, plain div).
     assert parser.is_clickable(1) is True
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    soup = pruned_soup(parser)
     marked = [t for t in soup.find_all(True) if t.get("data-interactible") == "true"]
     assert marked, "JS-clickable div should be marked interactible"
 
@@ -455,7 +486,7 @@ def test_inherited_pointer_does_not_mark_the_child(make_snapshot):
         {"name": "span", "type": 1, "parent": 1, "styles": {"cursor": "pointer"}},
         {"name": "#text", "type": 3, "parent": 2, "value": "home"},
     ]
-    soup = prune(make_snapshot, spec, {1: (0, 0, 52, 64), 2: (10, 24, 28, 16), 3: (10, 24, 28, 16)})
+    soup = pruned(make_snapshot, spec, {1: (0, 0, 52, 64), 2: (10, 24, 28, 16), 3: (10, 24, 28, 16)})
     assert soup.find("a").get("data-interactible") == "true"
     assert soup.find("span").get("data-interactible") is None
 
@@ -474,7 +505,7 @@ def test_leaf_elements_rendered_on_single_line(make_snapshot):
         {1: (0, 0, 40, 20), 2: (2, 2, 36, 16), 3: (2, 2, 36, 16)},
     )
     parser = SnapshotParser(snap)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    soup = pruned_soup(parser)
     text = OutputWriter()._pretty(soup)
 
     assert "[document]" not in text
@@ -503,7 +534,7 @@ def test_pseudo_elements_are_not_written(make_snapshot):
         {"name": "#text", "type": 3, "parent": 1, "value": "Menu"},
     ]
     snap = make_snapshot(spec, {1: (0, 0, 40, 10), 2: (0, 0, 8, 8), 3: (10, 0, 30, 10)})
-    html = HtmlBuilder(SnapshotParser(snap)).build()
+    html = str(pruned_soup(SnapshotParser(snap)))
     assert "::before" not in html and "Menu" in html
 
 
@@ -524,7 +555,7 @@ def test_current_form_state_is_written_as_attributes(make_snapshot):
     nodes["inputValue"] = {"index": [1, 2], "value": [len(snap["strings"]) - 1, -1]}
     nodes["inputChecked"] = {"index": [2]}
     nodes["optionSelected"] = {"index": [6]}
-    soup = apply_rules(HtmlBuilder(SnapshotParser(snap)).to_soup(), SnapshotParser(snap), default_rules())
+    soup = pruned_soup(SnapshotParser(snap))
     inputs = soup.find_all("input")
     assert inputs[0]["value"] == "typed"
     assert "checked" in inputs[1].attrs
@@ -562,6 +593,43 @@ def test_iframe_content_is_attached_in_page_coordinates(make_snapshot):
     parser = SnapshotParser(snap)
     first_button = parser.tags.index("button")
     assert parser.visible_map[first_button] == (110, 210, 80, 20)
-    soup = apply_rules(HtmlBuilder(parser).to_soup(), parser, default_rules())
+    soup = pruned_soup(parser)
     assert "Accept" in soup.get_text() and "Hidden" not in soup.get_text()
     assert soup.find("iframe") is None
+
+
+FRAME_DOCUMENT = [
+    DOCUMENT,
+    {"name": "p", "type": 1, "parent": 0, "styles": {"visibility": "visible"}},
+    {"name": "#text", "type": 3, "parent": 1, "value": "inside", "styles": {"visibility": "visible"}},
+]
+
+
+def _framed_page(make_snapshot, **frame):
+    """A page whose iframe (node 1) shows FRAME_DOCUMENT; `frame` adds the iframe's attrs or styles."""
+    page = [DOCUMENT, {"name": "iframe", "type": 1, "parent": 0, **frame}]
+    return _with_frame(make_snapshot, page, {1: (0, 0, 300, 100)}, 1,
+                       FRAME_DOCUMENT, {1: (5, 5, 100, 20), 2: (5, 5, 60, 20)})
+
+
+def test_named_frame_is_kept_around_its_document(make_snapshot):
+    frame = pruned_soup(SnapshotParser(_framed_page(make_snapshot, attrs=[("title", "Chat Window")]))).find("iframe")
+    assert frame["title"] == "Chat Window"
+    assert frame.find("p").get_text() == "inside"
+
+
+def test_hidden_frame_draws_nothing_of_its_document(make_snapshot):
+    # The document sets visibility:visible, but styles are not inherited into it.
+    parser = SnapshotParser(_framed_page(make_snapshot, styles={"visibility": "hidden"}))
+    assert shown(parser, parser.tags.index("p")) is False
+    assert "inside" not in pruned_soup(parser).get_text()
+
+
+def test_frame_passes_clicks_to_its_document(make_snapshot):
+    # The frame's own click handler and cursor do not get clicks in its box.
+    snap = _framed_page(make_snapshot, styles={"cursor": "pointer"})
+    snap["documents"][0]["nodes"]["isClickable"] = {"index": [1]}
+    assert interactible(SnapshotParser(snap), 1) is False
+    # Without its document in the tree, what a click there does is unknown.
+    del snap["documents"][0]["nodes"]["contentDocumentIndex"]
+    assert interactible(SnapshotParser(snap), 1) is None

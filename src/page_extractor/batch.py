@@ -25,8 +25,7 @@ from bs4 import Tag
 from PIL import Image
 
 from .constants import MEDIA_TAGS
-from .labels import interactibility
-from .modification_rules import node_id_of
+from .labels import interactible
 from .page_extractor import OutputConfig, PageExtractor
 
 CROP_TAGS = MEDIA_TAGS - {"audio"}
@@ -52,8 +51,8 @@ def crop_targets(soup, tree):
         if _is_image(tag):
             targets.append(tag)
             continue
-        node = node_id_of(tag, tree)
-        if (node is not None and interactibility(tree, node) is True
+        node = tree.index_by_id.get(tag.get("data-node-id"))
+        if (node is not None and interactible(tree, node) is True
                 and tag.name not in FORM_FIELD_TAGS and not tag.get_text(strip=True)
                 and not tag.find(lambda t: isinstance(t, Tag) and _is_image(t))):
             targets.append(tag)

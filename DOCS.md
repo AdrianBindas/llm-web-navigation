@@ -9,7 +9,8 @@ Opens a URL in Playwright, or reads a stored page (any combination of a DOM
 snapshot, HTML and a WebChain AX tree), and writes the filtered pseudo-HTML
 (`playwright_soup.txt`) and an annotated screenshot
 (`images/annotated_screenshot.png`). Every element keeps a `data-node-id`, the
-dataset's element id. Inputs, ids and visibility: `docs/page-extraction.md`.
+dataset's element id. Inputs and ids: `docs/page-extraction.md`; labels and
+pruning rules: `docs/page-extractor-spec.md`.
 
 ```bash
 uv run page-extractor https://www.bilibili.com/

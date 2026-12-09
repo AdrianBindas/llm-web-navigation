@@ -14,33 +14,16 @@ from .constants import (
     VIEWPORT,
 )
 from .html_builder import HtmlBuilder
-from .modification_rules import KeepAttrs, MarkInteractible, RemoveInvisible, UnwrapUninformative
 from .page_sources import load_page
 from .page_tree import PageTree
+from .pruning import prune
 
 logger = logging.getLogger(__name__)
 
 
-def default_rules():
-    """
-    Build the default ordered rule list: remove subtrees in which nothing is
-    visible, unwrap elements that are neither interactible nor informative,
-    mark interactible elements, then restrict attributes. KeepAttrs keeps
-    data-node-id, so every output element maps back to its input node.
-    """
-    return [
-        RemoveInvisible(),
-        UnwrapUninformative(),
-        MarkInteractible(),
-        KeepAttrs(),
-    ]
-
-
-def apply_rules(soup, parser, rules):
-    """Run each rule over the soup in order, returning the final soup."""
-    for rule in rules:
-        soup = rule(soup, parser)
-    return soup
+def pruned_soup(tree):
+    """The pruned tree of a page as a BeautifulSoup."""
+    return HtmlBuilder(tree, prune(tree)).to_soup()
 
 
 @dataclass
@@ -205,22 +188,17 @@ class ExtractionResult:
 class PageExtractor:
     """
     Orchestrates the full pipeline: page sources (a live browser capture, or a
-    stored DOM snapshot, HTML and/or AX tree) -> page tree -> full soup ->
-    filter rules -> output + annotated screenshot. Every stage is customizable:
-    pass a rule list, an OutputConfig, or browser kwargs.
+    stored DOM snapshot, HTML and/or AX tree) -> page tree -> pruned soup ->
+    output + annotated screenshot. Pass an OutputConfig or browser kwargs to
+    customize it.
     """
 
-    def __init__(self, rules=None, output_config=None, browser_kwargs=None,
+    def __init__(self, output_config=None, browser_kwargs=None,
                  viewport=None, computed_style_keys=None):
-        self.rules = rules if rules is not None else default_rules()
         self.output = OutputWriter(output_config)
         self.browser_kwargs = browser_kwargs or {}
         self.viewport = viewport or dict(VIEWPORT)
         self.computed_style_keys = computed_style_keys or list(COMPUTED_STYLE_KEYS)
-
-    def build_soup(self, parser):
-        soup = HtmlBuilder(parser).to_soup()
-        return apply_rules(soup, parser, self.rules)
 
     def run(self, url):
         """Open url in a browser and extract the captured DOM snapshot."""
@@ -245,7 +223,7 @@ class PageExtractor:
                 viewport = {"width": image.width, "height": image.height}
         parser = load_page(dom=dom, html=html, ax=ax, viewport=viewport or self.viewport,
                            computed_style_keys=self.computed_style_keys)
-        soup = self.build_soup(parser)
+        soup = pruned_soup(parser)
         html_text = self.output.write_html(soup)
         boxes = self.output.extract_boxes(soup)
         logger.info("Found %d bounding boxes.", len(boxes))

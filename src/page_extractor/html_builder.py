@@ -1,80 +1,82 @@
-from html import escape
+from bs4 import BeautifulSoup, NavigableString
 
-from bs4 import BeautifulSoup
+from .constants import DOCUMENT_NODE, ELEMENT_NODE, KEEP_ATTRS, MAX_ATTR_LEN, TEXT_NODE
+from .labels import interactible
+from .pruning import Fate
 
-from .constants import (
-    DOCUMENT_NODE,
-    ELEMENT_NODE,
-    TEXT_NODE,
-)
-from .labels import visibility
+# Fates that write the whole tree: a document is not an element, so only its content is written.
+UNPRUNED = {ELEMENT_NODE: Fate.KEPT, TEXT_NODE: Fate.KEPT, DOCUMENT_NODE: Fate.NOT_NEEDED}
 
 
 class HtmlBuilder:
     """
-    Serializes a PageTree into a full HTML tree with no filtering. Every
-    element is emitted with a 'data-node-id' attribute holding the node's id
-    (so rules can look the node back up and output elements map to the input)
-    and, when it has a box, a 'data-bounds' attribute. Filtering happens
-    afterwards by running rules over the produced soup.
+    Writes a PageTree as HTML. Given the fate of each node (pruning.prune), it
+    writes the pruned tree: only kept elements, so every output element is an
+    input element. Each one carries:
+      - data-node-id: the node's id, which maps it back to the input;
+      - data-bounds="x,y,w,h": its box, when it has one with area;
+      - data-interactible="true": when it is interactible;
+      - the page attributes in KEEP_ATTRS, values cut to MAX_ATTR_LEN.
+    Without fates it writes the whole tree, with data-node-id, data-bounds and
+    every page attribute (e.g. to match CSS selectors against an AX tree).
     """
 
-    def __init__(self, parser):
-        self.parser = parser
+    def __init__(self, tree, fates=None):
+        self.tree = tree
+        self.fates = fates
 
     def build(self):
-        """Return the full, unfiltered HTML string for the page."""
-        p = self.parser
-        html = self._build(p.root)
-        if not html.strip():
-            html = "".join(
-                self._build(i) for i, par in enumerate(p.parents) if par == -1
-            )
-        return html
+        """The tree as an HTML string."""
+        return str(self.to_soup())
 
     def to_soup(self):
-        """Return a BeautifulSoup of the full, unfiltered tree."""
-        return BeautifulSoup(self.build(), "html.parser")
+        """The tree as a BeautifulSoup."""
+        soup = BeautifulSoup("", "html.parser")
+        for node in range(self.tree.total_nodes):
+            if self.tree.parents[node] == -1:
+                self._write(soup, soup, node)
+        return soup
 
-    def _id_and_bounds(self, node_id):
-        p = self.parser
-        parts = [f'data-node-id="{escape(p.ids[node_id])}"']
-        bounds = p.visible_map.get(node_id)
-        if bounds is not None:
-            x, y, w, h = bounds
-            parts.append(f'data-bounds="{x:.0f},{y:.0f},{w:.0f},{h:.0f}"')
-        return parts
+    def _write(self, soup, parent, node):
+        """Append a node's kept content to `parent`."""
+        tree = self.tree
+        if self.fates is not None:
+            fate = self.fates[node]
+        else:
+            fate = UNPRUNED.get(tree.node_types[node], Fate.NOT_RENDERED)
+        if fate in (Fate.NOT_RENDERED, Fate.NOT_SHOWN):
+            return
+        if tree.node_types[node] == TEXT_NODE:
+            # Each text node stays a separate string, as in the page.
+            text = tree.texts[node].strip()
+            if text:
+                parent.append(NavigableString(text))
+            return
+        if fate is Fate.KEPT:
+            element = soup.new_tag(tree.tags[node], attrs=self._attrs(node))
+            parent.append(element)
+            parent = element
+        for child in tree.children[node]:
+            self._write(soup, parent, child)
 
-    def _emit_attrs(self, node_id):
-        parts = self._id_and_bounds(node_id)
-        for key, val in self.parser.iter_attrs(node_id):
-            if key not in ("data-node-id", "data-bounds"):
-                parts.append(f'{key}="{escape(val)}"')
-        return " " + " ".join(parts)
+    def _attrs(self, node):
+        tree = self.tree
+        attrs = {"data-node-id": tree.ids[node]}
+        if node in tree.visible_map:
+            attrs["data-bounds"] = ",".join(f"{value:.0f}" for value in tree.visible_map[node])
+        if self.fates is None:
+            attrs.update((key, value) for key, value in tree.attrs[node].items()
+                         if key not in ("data-node-id", "data-bounds"))
+            return attrs
+        if interactible(tree, node):
+            attrs["data-interactible"] = "true"
+        for key, value in tree.attrs[node].items():
+            if key in KEEP_ATTRS:
+                attrs[key] = _clean(value)
+        return attrs
 
-    def _build(self, node_id):
-        p = self.parser
-        node_type = p.type_of(node_id)
 
-        if node_type == TEXT_NODE:
-            text = p.text_of(node_id).strip()
-            # Text known not to be shown is dropped; unknown text stays.
-            if not text or visibility(p, node_id) is False:
-                return ""
-            safe = escape(text, quote=False)
-            # Text with its own box is wrapped in a span carrying id and bounds;
-            # text without one (HTML inputs) stays plain text of its parent.
-            if node_id not in p.visible_map:
-                return safe
-            return f'<span {" ".join(self._id_and_bounds(node_id))}>{safe}</span>'
-
-        if node_type == DOCUMENT_NODE:
-            return "".join(self._build(c) for c in p.children[node_id])
-
-        if node_type == ELEMENT_NODE:
-            name = p.tag_of(node_id)
-            inner = "".join(self._build(c) for c in p.children[node_id])
-            attrs = self._emit_attrs(node_id)
-            return f"<{name}{attrs}>{inner}</{name}>"
-
-        return ""
+def _clean(value):
+    """Collapse whitespace and cut long values (script-in-attribute noise)."""
+    value = " ".join(value.split())
+    return value[:MAX_ATTR_LEN] + "..." if len(value) > MAX_ATTR_LEN else value

@@ -1,8 +1,8 @@
 """Build one PageTree from any combination of a DOM snapshot, HTML and an AX tree.
 
 The tree structure comes from the richest source: DOM snapshot, else HTML,
-else AX tree. The AX tree then adds what HTML lacks: which elements are not
-shown, and accessible names of controls without a label. A DOM snapshot
+else AX tree. The AX tree then adds what HTML lacks: which elements have no
+size, and accessible names of controls without a label. A DOM snapshot
 already contains everything the HTML has, so HTML is not read next to it.
 """
 
@@ -23,6 +23,7 @@ from .constants import (
     RENAMED_ATTRS,
     TEXT_NODE,
     VOID_TAGS,
+    WEBLINX_ID_ATTR,
 )
 from .page_tree import PageTree
 from .snapshot_parser import SnapshotParser
@@ -53,7 +54,7 @@ def inline_styles(style):
         key, _, value = declaration.partition(":")
         key = key.strip().lower()
         if key in COMPUTED_STYLE_KEYS:
-            styles[key] = value.replace("!important", "").strip()
+            styles[key] = value.lower().replace("!important", "").strip()
     return styles
 
 
@@ -70,12 +71,12 @@ def tree_from_html(html, viewport=None):
     Read HTML into a PageTree. Besides standard HTML it reads the dialect of
     Mind2Web pages: text nodes serialized as <text> elements, boxes in
     bounding_box_rect, click handlers in is_clickable and renamed attributes.
-    When any element has a box, the layout counts as complete: elements without
-    a positive-size box inside the viewport were not shown.
+    Boxes may be recorded for only some elements, so an element without a box
+    is not known to be hidden. WebLINX recorded the box of every element in the
+    viewport, so on its pages with boxes an element without one is off screen.
     """
     soup = BeautifulSoup(html, "html.parser")
     tree = PageTree(viewport)
-    tree.layout_complete = soup.find(attrs={BBOX_ATTR: True}) is not None
     stack = [(soup, tree.add_node(DOCUMENT_NODE, -1))]
     while stack:
         element, parent = stack.pop()
@@ -91,6 +92,7 @@ def tree_from_html(html, viewport=None):
             else:
                 added.append((child, _add_element(tree, child, parent, ELEMENT_NODE)))
         stack.extend(reversed(added))
+    tree.viewport_complete = bool(tree.visible_map) and soup.find(attrs={WEBLINX_ID_ATTR: True}) is not None
     tree.show_selected_options()
     return tree
 
@@ -109,12 +111,12 @@ def _add_element(tree, element, parent, node_type):
         index = tree.add_node(ELEMENT_NODE, parent, tag=element.name.lower(), attrs=attrs, node_id=node_id)
     if box and box[2] > 0 and box[3] > 0:
         tree.visible_map[index] = box
+    elif box:
+        tree.zero_size.add(index)
     if clickable or CLICK_HANDLER_ATTRS & attrs.keys():
         tree.clickable_ids.add(index)
     if attrs.get("style"):
         tree.styles_map[index] = inline_styles(attrs["style"])
-    if element.name == "input" and attrs.get("type", "").lower() == "hidden":
-        tree.hidden.add(index)
     return index
 
 
@@ -129,7 +131,8 @@ def _ax_nodes(ax):
 
 
 def _ax_zero_size(node):
-    return node.get("offsetWidth") == 0 and node.get("offsetHeight") == 0
+    """An offset width or height of 0: the element has no box with area."""
+    return node.get("offsetWidth") == 0 or node.get("offsetHeight") == 0
 
 
 def tree_from_ax(ax, viewport=None):
@@ -148,39 +151,39 @@ def tree_from_ax(ax, viewport=None):
         index = tree.add_node(ELEMENT_NODE, parent, tag=tag, attrs=attrs, node_id=attrs.get(AX_ID_ATTR))
         if attrs.get("style"):
             tree.styles_map[index] = inline_styles(attrs["style"])
+        if _ax_zero_size(node):
+            tree.zero_size.add(index)
         children = [c for c in node.get("children") or [] if c]
         name = (node.get("name") or "").strip()
         if not children and name and tag not in VOID_TAGS:
             tree.boxless_text.add(tree.add_node(TEXT_NODE, index, text=name))
         stack.extend((child, index) for child in reversed(children))
+    tree.show_selected_options()
     return tree
 
 
 def merge_ax(tree, ax):
     """
     Add WebChain AX signals to a tree whose elements carry data-imean-axt-id:
-      - an element left out of the AX tree, or with zero offset size, is hidden;
+      - an element with an offset width or height of 0 has no box with area;
       - a control (interactive AX role) without aria-label gets its accessible
         name as aria-label, unless its own text already contains the name.
-    WebChain captured the AX tree before the HTML, numbering elements in the
-    order they appeared. An element numbered above every AX node was added in
-    between, so the AX tree says nothing about it. Such elements, and elements
-    without the id attribute, are left unchanged.
+    An element left out of the AX tree is not known to be hidden: the AX tree
+    also leaves out shown elements (aria-hidden, decoration, parts of svg
+    drawings). Such elements, and elements without the id attribute, are left
+    unchanged.
     """
     nodes = {
         (node.get("attributes") or {}).get(AX_ID_ATTR): node
         for node in _ax_nodes(ax)
     }
-    newest = max((int(key) for key in nodes if key and key.isdigit()), default=-1)
     for index in range(tree.total_nodes):
         key = tree.attrs[index].get(AX_ID_ATTR)
-        if tree.node_types[index] != ELEMENT_NODE or key is None:
+        if tree.node_types[index] != ELEMENT_NODE or key is None or key not in nodes:
             continue
-        node = nodes.get(key)
-        if node is None and key.isdigit() and int(key) > newest:
-            continue
-        if node is None or _ax_zero_size(node):
-            tree.hidden.add(index)
+        node = nodes[key]
+        if _ax_zero_size(node):
+            tree.zero_size.add(index)
             continue
         name = " ".join((node.get("name") or "").split())
         if (

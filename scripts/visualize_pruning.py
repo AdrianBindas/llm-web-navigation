@@ -1,14 +1,14 @@
 """Draw a page tree before and after pruning, side by side, as an image.
 
-In the "Before" tree, nodes are colored by the rule that dropped them and
-attributes dropped by KeepAttrs are struck through. Every node shows its
-visibility, interactibility and informativeness labels. Meant for small pages.
+In the "Before" tree, every element is colored by its fate (pruning.Fate) and
+shows its labels: rendered, shown, interactible and informative. Attributes
+and text that the output leaves out are struck through. Meant for small pages.
 
     uv run --with graphviz python scripts/visualize_pruning.py --html page.html -o pruning.png
 
 Examples:
 1. weblinx/steps/ldasoxo/005/page.html
-2. webchain/steps/26c07020744e4c6cae9ae1f594849766fcb3f194b92619d9034b26c89f0c7b47/000/ax_tree.json 
+2. webchain/steps/26c07020744e4c6cae9ae1f594849766fcb3f194b92619d9034b26c89f0c7b47/000/ax_tree.json
 """
 
 import argparse
@@ -19,25 +19,27 @@ from pathlib import Path
 from bs4 import NavigableString
 from graphviz import Digraph
 
+from page_extractor.constants import ELEMENT_NODE, KEEP_ATTRS, TEXT_NODE
 from page_extractor.html_builder import HtmlBuilder
-from page_extractor.labels import informativeness, interactibility, visibility
-from page_extractor.page_extractor import default_rules
+from page_extractor.labels import informative, interactible, rendered, shown
 from page_extractor.page_sources import load_page
+from page_extractor.pruning import Fate, prune
 
 HIDDEN_ATTRS = {"data-node-id", "data-bounds"}
 MAX_VALUE_LEN = 30
 # fill, border, border style
 STYLES = {
-    "kept": ("white", "black", "solid"),
-    "RemoveInvisible": ("#fde2e2", "#c62828", "dashed"),
-    "UnwrapUninformative": ("#eeeeee", "#757575", "dotted"),
+    Fate.KEPT: ("white", "black", "solid"),
+    Fate.NOT_RENDERED: ("#fde2e2", "#c62828", "dashed"),
+    Fate.NOT_SHOWN: ("#fff3cd", "#b8860b", "dashed"),
+    Fate.NOT_NEEDED: ("#eeeeee", "#757575", "dotted"),
 }
-OTHER_RULE_STYLE = ("#fff3cd", "#b8860b", "dashed")
 # Green and purple match the annotated screenshot's plain and interactible boxes.
 LABELS = [
-    ("V", "visible", visibility, "#00c850"),
-    ("I", "interactible", interactibility, "#aa00dc"),
-    ("N", "informative", informativeness, "#1e88e5"),
+    ("R", "rendered", rendered, "#424242"),
+    ("S", "shown", shown, "#00c850"),
+    ("I", "interactible", interactible, "#aa00dc"),
+    ("N", "informative", informative, "#1e88e5"),
 ]
 
 
@@ -53,71 +55,67 @@ LEGEND = (
     '<<table border="0" cellspacing="4"><tr>'
     + "".join(badge(letter, True, color) + f"<td>{name}</td>" for letter, name, _, color in LABELS)
     + '<td>grey letter: no, ?: unknown</td></tr>'
-    '<tr><td colspan="7">red dashed: removed (invisible)    grey dotted: unwrapped (uninformative)    '
-    'struck: attribute dropped</td></tr></table>>'
+    '<tr><td colspan="9">red dashed: deleted (not rendered)    yellow dashed: dropped (not shown)    '
+    'grey dotted: unwrapped (not needed)    struck: left out of the output</td></tr></table>>'
 )
 
 
-def node_ids(soup):
-    return {tag["data-node-id"] for tag in soup.find_all(attrs={"data-node-id": True})}
-
-
-def prune(tree):
-    """Return the full soup, the pruned soup and {node id: name of the rule that dropped it}."""
-    full = HtmlBuilder(tree).to_soup()
-    soup = HtmlBuilder(tree).to_soup()
-    dropped = {}
-    for rule in default_rules():
-        before = node_ids(soup)
-        soup = rule(soup, tree)
-        for node_id in before - node_ids(soup):
-            dropped[node_id] = type(rule).__name__
-    return full, soup, dropped
-
-
 def short(value):
-    value = " ".join(value) if isinstance(value, list) else " ".join(value.split())
+    value = " ".join(value.split())
     return value if len(value) <= MAX_VALUE_LEN else value[:MAX_VALUE_LEN] + "..."
 
 
-def label(tree, tag, style, kept_attrs=None):
+def attr_row(key, value, struck=False):
+    text = escape(f'{key}="{short(value)}"')
+    return f"<s>{text}</s>" if struck else text
+
+
+def text_row(text, struck=False):
+    text = f'<i>"{escape(short(text))}"</i>'
+    return f"<s>{text}</s>" if struck else text
+
+
+def box(tree, node, name, rows, style):
+    """A graphviz label: the tag with the node's label badges, then one row per attribute or text."""
     fill, border, border_style = style
-    node = tree.index_by_id[tag["data-node-id"]]
     badges = "".join(badge(letter, label_of(tree, node), color) for letter, _, label_of, color in LABELS)
-    rows = [f'<tr><td><table border="0" cellspacing="1" cellpadding="1"><tr>'
-            f'<td><b>&lt;{tag.name}&gt;</b></td>{badges}</tr></table></td></tr>']
-    for key, value in tag.attrs.items():
-        if key in HIDDEN_ATTRS:
-            continue
-        text = escape(f'{key}="{short(value)}"')
-        if kept_attrs is not None and key not in kept_attrs:
-            text = f"<s>{text}</s>"
-        rows.append(f'<tr><td align="left">{text}</td></tr>')
-    own_text = " ".join(str(c) for c in tag.children if isinstance(c, NavigableString)).strip()
-    if own_text:
-        rows.append(f'<tr><td align="left"><i>"{escape(short(own_text))}"</i></td></tr>')
+    head = (f'<tr><td><table border="0" cellspacing="1" cellpadding="1"><tr>'
+            f'<td><b>&lt;{name}&gt;</b></td>{badges}</tr></table></td></tr>')
+    cells = "".join(f'<tr><td align="left">{row}</td></tr>' for row in rows)
     return (f'<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" '
-            f'bgcolor="{fill}" color="{border}" style="{border_style}">{"".join(rows)}</table>>')
+            f'bgcolor="{fill}" color="{border}" style="{border_style}">{head}{cells}</table>>')
 
 
-def add_tree(graph, soup, prefix, label_of):
-    for tag in soup.find_all(attrs={"data-node-id": True}):
-        name = prefix + tag["data-node-id"]
-        graph.node(name, label=label_of(tag))
-        parent = tag.find_parent(attrs={"data-node-id": True})
-        if parent is not None:
-            graph.edge(prefix + parent["data-node-id"], name)
+def before_label(tree, fates, node):
+    """An input element in the color of its fate."""
+    kept = fates[node] is Fate.KEPT
+    rows = [attr_row(key, value, struck=kept and key not in KEEP_ATTRS)
+            for key, value in tree.attrs[node].items() if key not in HIDDEN_ATTRS]
+    rows += [text_row(tree.texts[child], struck=fates[child] is not Fate.KEPT)
+             for child in tree.children[node]
+             if tree.node_types[child] == TEXT_NODE and tree.texts[child].strip()]
+    return box(tree, node, tree.tags[node], rows, STYLES[fates[node]])
 
 
-def draw(tree, full, pruned, dropped):
-    pruned_tags = {tag["data-node-id"]: tag for tag in pruned.find_all(attrs={"data-node-id": True})}
+def after_label(tree, tag):
+    """An output element."""
+    rows = [attr_row(key, value) for key, value in tag.attrs.items() if key not in HIDDEN_ATTRS]
+    text = " ".join(str(child) for child in tag.children if isinstance(child, NavigableString)).strip()
+    if text:
+        rows.append(text_row(text))
+    return box(tree, tree.index_by_id[tag["data-node-id"]], tag.name, rows, STYLES[Fate.KEPT])
 
-    def before_label(tag):
-        node_id = tag["data-node-id"]
-        if node_id in dropped:
-            return label(tree, tag, STYLES.get(dropped[node_id], OTHER_RULE_STYLE))
-        return label(tree, tag, STYLES["kept"], kept_attrs=pruned_tags[node_id].attrs)
 
+def element_parent(tree, node):
+    """The nearest ancestor element (skipping a frame's document node), or -1."""
+    node = tree.parents[node]
+    while node != -1 and tree.node_types[node] != ELEMENT_NODE:
+        node = tree.parents[node]
+    return node
+
+
+def draw(tree):
+    fates = prune(tree)
     graph = Digraph(
         graph_attr={"label": LEGEND, "labelloc": "b", "fontname": "Helvetica", "fontsize": "11"},
         node_attr={"shape": "plaintext", "fontname": "Helvetica", "fontsize": "10"},
@@ -125,10 +123,20 @@ def draw(tree, full, pruned, dropped):
     )
     with graph.subgraph(name="cluster_before") as before:
         before.attr(label="Before", fontsize="14")
-        add_tree(before, full, "b_", before_label)
+        for node in range(tree.total_nodes):
+            if tree.node_types[node] == ELEMENT_NODE:
+                before.node(f"b_{node}", label=before_label(tree, fates, node))
+                parent = element_parent(tree, node)
+                if parent != -1:
+                    before.edge(f"b_{parent}", f"b_{node}")
     with graph.subgraph(name="cluster_after") as after:
         after.attr(label="After", fontsize="14")
-        add_tree(after, pruned, "a_", lambda tag: label(tree, tag, STYLES["kept"]))
+        for tag in HtmlBuilder(tree, fates).to_soup().find_all(attrs={"data-node-id": True}):
+            name = "a_" + tag["data-node-id"]
+            after.node(name, label=after_label(tree, tag))
+            parent = tag.find_parent(attrs={"data-node-id": True})
+            if parent is not None:
+                after.edge("a_" + parent["data-node-id"], name)
     return graph
 
 
@@ -148,7 +156,7 @@ def main():
         html=args.html.read_text(encoding="utf-8", errors="replace") if args.html else None,
         ax=args.ax.read_text(encoding="utf-8") if args.ax else None,
     )
-    graph = draw(tree, *prune(tree))
+    graph = draw(tree)
     path = graph.render(args.output.with_suffix(""), format=args.output.suffix.lstrip("."), cleanup=True)
     print(f"Wrote {path}")
 

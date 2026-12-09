@@ -1,6 +1,6 @@
 import logging
 
-from .constants import COMPUTED_STYLE_KEYS
+from .constants import COMPUTED_STYLE_KEYS, HIDDEN_VISIBILITY
 from .page_tree import PageTree
 
 logger = logging.getLogger(__name__)
@@ -10,13 +10,15 @@ class SnapshotParser(PageTree):
     """
     Reads a CDP DOMSnapshot.captureSnapshot result into a PageTree: node table,
     layout bounds, computed styles, click handlers and current form state.
-    Every rendered node has a layout box, so the layout is complete. Node ids
+    Every node that renders a box has a layout box (a display:contents element
+    renders none, only its children do), so the layout is complete. Node ids
     are CDP backendNodeIds (the ids Mind2Web uses), or node indices when the
     snapshot has none.
 
-    The content of an iframe is a separate snapshot document; it is attached
-    under its <iframe> element, with boxes moved to viewport coordinates and
-    cut to the frame, so only the part shown in the frame stays visible.
+    The content of a frame is a separate snapshot document; it is attached
+    under its frame element. It is drawn as the frame's content: its boxes are
+    moved to viewport coordinates and cut to the frame's box, and have no area
+    when the frame is not drawn.
     Boxes of every document are moved by its scroll offset, so they match the
     viewport screenshot of a scrolled page.
     """
@@ -69,9 +71,13 @@ class SnapshotParser(PageTree):
 
         content = nodes.get("contentDocumentIndex") or {}
         for i, child_doc in zip(content.get("index", []), content.get("value", [])):
-            # Child bounds are relative to the frame; an unshown frame shows nothing.
-            box = self.visible_map.get(index[i], (0, 0, 0, 0))
-            self._read_document(child_doc, index[i], box)
+            # Child bounds are relative to the frame. A frame without a box, or
+            # with visibility:hidden, draws nothing of its document; the
+            # document cannot show itself again, as styles are not inherited
+            # into it.
+            drawn = self.styles_of(index[i]).get("visibility") not in HIDDEN_VISIBILITY
+            box = self.visible_map.get(index[i]) if drawn else None
+            self._read_document(child_doc, index[i], box or (0, 0, 0, 0))
 
     def _read_layout(self, layout, index, frame, scroll):
         """Boxes (positive size, in viewport coordinates, cut to the frame) and computed styles."""

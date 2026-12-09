@@ -11,10 +11,9 @@ class PageTree:
     as data-node-id, so input and pruned trees map to each other.
 
     Signals per node: tag, attributes, text, box (visible_map, positive size
-    only), computed or inline styles (styles_map), click handler
-    (clickable_ids) and nodes a source reports as not shown (hidden). The
-    labels module turns them into visibility, interactibility and
-    informativeness.
+    only; zero_size for boxes without area), computed or inline styles
+    (styles_map) and click handler (clickable_ids). The labels module turns
+    them into the labels that pruning asks about.
     """
 
     def __init__(self, viewport=None):
@@ -31,13 +30,18 @@ class PageTree:
         self.visible_map = {}
         self.styles_map = {}
         self.clickable_ids = set()
-        # Every rendered node has a box, so a node without one was not rendered.
+        # Every node that renders a box has one, so a node without one paints
+        # nothing itself (the children of a display:contents element still can).
         self.layout_complete = False
+        # Every element in the viewport has a box, so an element without one
+        # is not on the screenshot.
+        self.viewport_complete = False
         # Every click handler and cursor is recorded, so an element without
         # them is not interactible.
         self.handlers_known = False
-        # Nodes a source reports as not shown (e.g. left out of the AX tree).
-        self.hidden = set()
+        # Nodes whose box has no area (a box of zero width or height, or a
+        # zero offset size in the AX tree).
+        self.zero_size = set()
         # Text nodes without a box of their own: shown where their parent is.
         self.boxless_text = set()
 
@@ -127,18 +131,3 @@ class PageTree:
         x, y, w, h = bounds
         vp = self.viewport
         return x + w <= 0 or y + h <= 0 or x >= vp["width"] or y >= vp["height"]
-
-    def is_style_hidden(self, node_id):
-        styles = self.styles_map.get(node_id)
-        if not styles:
-            return False
-        if styles.get("display") == "none":
-            return True
-        if styles.get("visibility") in ("hidden", "collapse"):
-            return True
-        try:
-            if float(styles.get("opacity", "1")) == 0.0:
-                return True
-        except (ValueError, TypeError):
-            pass
-        return False

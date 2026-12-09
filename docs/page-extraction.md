@@ -21,10 +21,9 @@ else AX tree.
 - **DOM + HTML**: the HTML is a serialization of the same DOM, so it adds
   nothing and is not read.
 - **HTML + AX** (WebChain): both carry `data-imean-axt-id`, which joins them.
-  An element left out of the AX tree, or with zero offset size, is not shown.
-  WebChain captured the AX tree before the HTML and numbers elements in the
-  order they appear, so an element numbered above every AX node (an opened
-  dropdown, a popup) was added in between and keeps its HTML visibility.
+  An element with zero offset size has no box with area. An element left out
+  of the AX tree is not known to be hidden, as the AX tree also leaves out
+  painted elements.
   A control (interactive AX role) without `aria-label` gets its accessible name
   as `aria-label` when its own text does not contain the name, e.g. an icon
   button or an input labelled by a separate `<label>`.
@@ -73,15 +72,16 @@ not every source can tell:
 
 | label | true | false | unknown |
 |---|---|---|---|
-| visible | complete layout: a box inside the viewport, not hidden by CSS | complete layout: no box, a box outside the viewport, or hidden by CSS; any source: it or an ancestor is a never-rendered tag (`head`, `script`, `style`…), has `display:none` / `visibility:hidden` / `opacity:0`, the `hidden` attribute, is a hidden input, or the AX tree hides it | no layout and nothing hides it |
+| visible | a box with area inside the viewport, and nothing hides it | it or an ancestor hides its subtree (`display:none`, `opacity:0`, the `hidden` attribute, a never-rendered tag…), its inherited `visibility` is hidden, or its box is outside the viewport or has no area; complete layout: no box | no complete layout and nothing decides |
 | interactible | a control (link with `href`, button, form field, option, label, summary), an interactive ARIA role, `tabindex` ≥ 0, `contenteditable`, its own click handler, or a pointer cursor that starts at the element (the parent has another cursor) | none of these and the source records click handlers and cursors (DOM snapshot); always for text, parts of an svg drawing and frames | none of these in HTML or an AX tree, where a JS click handler cannot be ruled out |
 | informative | media (`img`, `svg`, `video`, `canvas`, `audio`), a label (`aria-label`, `title`, `alt`, `placeholder`), page structure (headings, lists, tables, forms, landmarks and their roles), a background image, or own visible text | none of these; `aria-hidden` elements (decoration, still shown); text counts as content of its parent and the parts of an svg drawing as part of the svg | never: every source gives enough to decide |
 
 The viewport is the screenshot: a stored page uses the screenshot size (a full
 page for Mind2Web), a live page the browser viewport. Complete layout means a
-DOM snapshot, Mind2Web pages with boxes, or WebLINX pages with boxes. Text
-without its own box (all HTML text except Mind2Web `<text>`) takes the
-visibility of its parent element.
+DOM snapshot; HTML boxes may cover only some elements, so an HTML element
+without a box is unknown. Text without its own box (all HTML text except
+Mind2Web `<text>`) is shown where its parent's box is. The full rules are in
+`page-extractor-spec.md`.
 
 The rules (`modification_rules.py`) act only on the labels; unknown is kept:
 

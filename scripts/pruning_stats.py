@@ -1,8 +1,8 @@
 """Print how many elements pruning removes, per dataset and input combination.
 
 The pruned trees are read from data/parsed (see page_extractor.batch). Each
-tree was extracted from all inputs of its step together, so the unpruned tree
-is built from the same inputs.
+tree was extracted from all inputs of its step together, so the elements
+before pruning are read from the same inputs.
 
     uv run python scripts/pruning_stats.py
     uv run python scripts/pruning_stats.py --limit 100
@@ -19,7 +19,7 @@ import polars as pl
 from bs4 import BeautifulSoup
 from PIL import Image
 
-from page_extractor.html_builder import HtmlBuilder
+from page_extractor.constants import ELEMENT_NODE
 from page_extractor.page_sources import load_page
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -42,7 +42,7 @@ def count_elements(job):
         with Image.open(dataset_dir / row["screenshot_path"]) as image:
             viewport = {"width": image.width, "height": image.height}
     tree = load_page(**sources, viewport=viewport)
-    before = len(HtmlBuilder(tree).to_soup().find_all(True))
+    before = tree.node_types.count(ELEMENT_NODE)
     pruned = (PARSED_DIR / dataset / row["tree_path"]).read_text(encoding="utf-8")
     after = len(BeautifulSoup(pruned, "html.parser").find_all(True))
     return before, after
