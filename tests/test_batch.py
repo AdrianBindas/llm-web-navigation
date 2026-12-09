@@ -3,8 +3,8 @@
 import polars as pl
 from PIL import Image
 
-from page_extractor import pruned_soup, tree_from_html
-from page_extractor.batch import crop_targets, extract_parquets
+from page_pruning import pruned_soup, tree_from_html
+from page_pruning.batch import crop_targets, extract_parquets
 
 PAGE = (
     '<html><body>'

@@ -228,6 +228,7 @@ excalidraw
 # Downloaded and converted datasets
 data/datasets/
 data/parsed/
+data/parsed-old/
 # Hydra and W&B run outputs
 outputs/
 multirun/

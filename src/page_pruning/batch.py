@@ -26,7 +26,7 @@ from PIL import Image
 
 from .constants import MEDIA_TAGS
 from .labels import interactible
-from .page_extractor import OutputConfig, PageExtractor
+from .page_pruning import OutputConfig, PageExtractor
 
 CROP_TAGS = MEDIA_TAGS - {"audio"}
 # Form fields show their value as text, so they are never icon-only.

@@ -1,5 +1,5 @@
 """
-Pruning decides the fate of every node of a PageTree with three questions
+Pruning makes a decision for every node of a PageTree with three questions
 (labels.py), going from the leaves up:
 
 1. Is the subtree rendered? If not, the node is deleted with its subtree.
@@ -18,7 +18,7 @@ from .constants import DOCUMENT_NODE, TEXT_NODE
 from .labels import needed, rendered, shown
 
 
-class Fate(Enum):
+class Decision(Enum):
     KEPT = "kept"
     NOT_RENDERED = "not rendered"  # deleted with its subtree
     NOT_SHOWN = "not shown"        # dropped: nothing of its own on the screenshot, nothing kept inside
@@ -26,35 +26,35 @@ class Fate(Enum):
 
 
 def prune(tree):
-    """The fate of every node, indexed like the tree's nodes."""
-    fates = [Fate.NOT_RENDERED] * tree.total_nodes
+    """The decision for every node, indexed like the tree's nodes."""
+    decisions = [Decision.NOT_RENDERED] * tree.total_nodes
     for node in range(tree.total_nodes):
         if tree.parents[node] == -1:
-            _decide(tree, node, fates)
-    return fates
+            _decide(tree, node, decisions)
+    return decisions
 
 
-def _decide(tree, node, fates):
-    """Decide the fates of a node's subtree; return whether anything in it is kept."""
+def _decide(tree, node, decisions):
+    """Make the decisions for a node's subtree; return whether anything in it is kept."""
     if not rendered(tree, node):
         return False  # the whole subtree stays NOT_RENDERED
     if tree.node_types[node] == TEXT_NODE:
         # Text without visible characters shows nothing.
         kept = bool(tree.texts[node].strip()) and shown(tree, node) is not False
-        fates[node] = Fate.KEPT if kept else Fate.NOT_SHOWN
+        decisions[node] = Decision.KEPT if kept else Decision.NOT_SHOWN
         return kept
     holds_content = False
     for child in tree.children[node]:
-        holds_content |= _decide(tree, child, fates)
+        holds_content |= _decide(tree, child, decisions)
     if tree.node_types[node] == DOCUMENT_NODE:
         # A document is not an element: its content takes its place.
-        fates[node] = Fate.NOT_NEEDED
+        decisions[node] = Decision.NOT_NEEDED
         return holds_content
     if shown(tree, node) is False and not holds_content:
-        fates[node] = Fate.NOT_SHOWN
+        decisions[node] = Decision.NOT_SHOWN
         return False
     if needed(tree, node) is False:
-        fates[node] = Fate.NOT_NEEDED
+        decisions[node] = Decision.NOT_NEEDED
         return holds_content
-    fates[node] = Fate.KEPT
+    decisions[node] = Decision.KEPT
     return True

@@ -17,14 +17,14 @@ Browser is wrapped in a FastAPI.
 
 ### Endpoints
 POST /session [url] - creates a new session with a given url. New browser window is opened on a given url. Only one session at a time is allowed. Calling POST /session when another is running fails.
-GET /snapshot - retrieves the DOM tree of a current webpage and returns it in a page_extractor compatible format.
+GET /snapshot - retrieves the DOM tree of a current webpage and returns it in a page_pruning compatible format.
 GET /url - retrieves current url.
 GET /screenshot - retrieves screenshot of a page on a viewport and returns it
 POST /execute [action] - executes specific action on a website and returns either success or an error message. the action is a nested object specified in a body
 POST /terminate_session - stop the current session and terminate browser. wait idle for the start of next session
 
 ### Actions
-The action input schema is compatible with page_extractor action schema.
+The action input schema is compatible with page_pruning action schema.
 
 | action | point | arguments |
 |---|---|---|

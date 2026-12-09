@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 import polars as pl
 from bs4 import Tag
 
-from page_extractor.page_sources import tree_from_ax, tree_from_html
+from page_pruning.page_sources import tree_from_ax, tree_from_html
 
 ACTION_TYPES = (
     "click", "type", "hover", "press_key", "double_click", "right_click",

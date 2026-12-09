@@ -6,7 +6,7 @@ from pathlib import Path
 # keys and viewport.
 from browser.constants import COMPUTED_STYLE_KEYS, VIEWPORT  # noqa: F401
 
-# Repo root, resolved from this file's location (src/page_extractor/constants.py),
+# Repo root, resolved from this file's location (src/page_pruning/constants.py),
 # so output paths do not depend on the current working directory.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 

@@ -15,8 +15,8 @@ from PIL import Image
 from pydantic import ValidationError
 
 from browser.actions import Action
-from page_extractor import OutputConfig, PageExtractor
-from page_extractor.batch import crop_elements
+from page_pruning import OutputConfig, PageExtractor
+from page_pruning.batch import crop_elements
 
 from .prompt import build_messages
 

@@ -1,10 +1,10 @@
-"""Page extractor package: builds a pruned page tree from a live browser capture
-or from a stored DOM snapshot, HTML and/or AX tree."""
+"""Page pruning package: builds a pruned page tree from a DOM snapshot, HTML
+and/or AX tree."""
 
 from . import constants
 from .html_builder import HtmlBuilder
 from .labels import informative, interactible, needed, rendered, shown
-from .page_extractor import (
+from .page_pruning import (
     ExtractionResult,
     OutputConfig,
     OutputWriter,
@@ -13,12 +13,12 @@ from .page_extractor import (
 )
 from .page_sources import load_page, merge_ax, tree_from_ax, tree_from_html
 from .page_tree import PageTree
-from .pruning import Fate, prune
+from .pruning import Decision, prune
 from .snapshot_parser import SnapshotParser
 
 __all__ = [
+    "Decision",
     "ExtractionResult",
-    "Fate",
     "HtmlBuilder",
     "OutputConfig",
     "OutputWriter",

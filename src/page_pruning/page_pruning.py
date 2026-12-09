@@ -6,8 +6,6 @@ from pathlib import Path
 from bs4 import NavigableString, Tag
 from PIL import Image, ImageDraw
 
-from browser.browser_session import BrowserSession
-
 from .constants import (
     COMPUTED_STYLE_KEYS,
     OUTPUT_DIR,
@@ -187,30 +185,15 @@ class ExtractionResult:
 
 class PageExtractor:
     """
-    Orchestrates the full pipeline: page sources (a live browser capture, or a
-    stored DOM snapshot, HTML and/or AX tree) -> page tree -> pruned soup ->
-    output + annotated screenshot. Pass an OutputConfig or browser kwargs to
-    customize it.
+    Orchestrates the full pipeline: page sources (a DOM snapshot, HTML and/or
+    AX tree) -> page tree -> pruned soup -> output + annotated screenshot.
+    Pass an OutputConfig to customize it.
     """
 
-    def __init__(self, output_config=None, browser_kwargs=None,
-                 viewport=None, computed_style_keys=None):
+    def __init__(self, output_config=None, viewport=None, computed_style_keys=None):
         self.output = OutputWriter(output_config)
-        self.browser_kwargs = browser_kwargs or {}
         self.viewport = viewport or dict(VIEWPORT)
         self.computed_style_keys = computed_style_keys or list(COMPUTED_STYLE_KEYS)
-
-    def run(self, url):
-        """Open url in a browser and extract the captured DOM snapshot."""
-        with BrowserSession(
-            viewport=self.viewport,
-            computed_style_keys=self.computed_style_keys,
-            **self.browser_kwargs,
-        ) as session:
-            session.open(url)
-            screenshot_bytes = session.screenshot()
-            snapshot = session.capture_snapshot()
-        return self.extract(dom=snapshot, screenshot=screenshot_bytes, viewport=self.viewport)
 
     def extract(self, dom=None, html=None, ax=None, screenshot=None, viewport=None):
         """

@@ -1,6 +1,6 @@
 """Print how many elements pruning removes, per dataset and input combination.
 
-The pruned trees are read from data/parsed (see page_extractor.batch). Each
+The pruned trees are read from data/parsed (see page_pruning.batch). Each
 tree was extracted from all inputs of its step together, so the elements
 before pruning are read from the same inputs.
 
@@ -19,8 +19,8 @@ import polars as pl
 from bs4 import BeautifulSoup
 from PIL import Image
 
-from page_extractor.constants import ELEMENT_NODE
-from page_extractor.page_sources import load_page
+from page_pruning.constants import ELEMENT_NODE
+from page_pruning.page_sources import load_page
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 DATASETS_DIR = DATA_DIR / "datasets"

@@ -58,8 +58,8 @@ from huggingface_hub import snapshot_download
 from PIL import Image
 from soupsieve import SelectorSyntaxError
 
-from page_extractor import HtmlBuilder
-from page_extractor.page_sources import tree_from_ax
+from page_pruning import HtmlBuilder
+from page_pruning.page_sources import tree_from_ax
 
 from .common import base_website, option_text, relative, step_dir, steps_frame
 

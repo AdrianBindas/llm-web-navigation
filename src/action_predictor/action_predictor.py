@@ -1,7 +1,7 @@
 """
-Model-based action prediction over page_extractor pseudo-HTML.
+Model-based action prediction over page_pruning pseudo-HTML.
 
-Given the pseudo-HTML produced by the page_extractor (tags carrying
+Given the pseudo-HTML produced by page_pruning (tags carrying
 ``data-bounds`` and ``data-interactible`` attributes) and a natural-language
 description of what to do, an :class:`ActionPredictor` decides on a concrete
 action (click, type, scroll, hover, press_key, finish) and, when relevant, the

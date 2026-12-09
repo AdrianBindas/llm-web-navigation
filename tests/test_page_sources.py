@@ -6,7 +6,7 @@ import json
 import pytest
 from PIL import Image
 
-from page_extractor import OutputConfig, PageExtractor, informative, interactible, load_page, pruned_soup, shown
+from page_pruning import OutputConfig, PageExtractor, informative, interactible, load_page, pruned_soup, shown
 
 
 def prune(**sources):

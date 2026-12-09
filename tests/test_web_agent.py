@@ -7,7 +7,7 @@ import logging
 import pytest
 from PIL import Image
 
-from page_extractor.constants import COMPUTED_STYLE_KEYS
+from page_pruning.constants import COMPUTED_STYLE_KEYS
 from web_agent import (
     Agent,
     Observation,

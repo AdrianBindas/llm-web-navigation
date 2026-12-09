@@ -1,4 +1,4 @@
-"""Shared pytest fixtures and helpers for the page_extractor tests.
+"""Shared pytest fixtures and helpers for the page_pruning tests.
 
 Builds minimal synthetic DOMSnapshots (matching the CDP
 DOMSnapshot.captureSnapshot shape) so the parser, pruning and builder can be
@@ -7,8 +7,8 @@ exercised without a browser.
 
 import pytest
 
-from page_extractor import OutputWriter, SnapshotParser, pruned_soup
-from page_extractor.constants import COMPUTED_STYLE_KEYS
+from page_pruning import OutputWriter, SnapshotParser, pruned_soup
+from page_pruning.constants import COMPUTED_STYLE_KEYS
 
 
 def _make_snapshot(nodes_spec, viewport_bounds):

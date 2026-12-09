@@ -4,18 +4,16 @@ Every package can be imported or run as a step with `uv run <command>`
 (or `uv run python -m <package>`). Run any command with `--help` for all options.
 
 ## Pipeline
-### Page Extractor (`src/page_extractor`)
-Opens a URL in Playwright, or reads a stored page (any combination of a DOM
-snapshot, HTML and a WebChain AX tree), and writes the filtered pseudo-HTML
+### Page Pruning (`src/page_pruning`)
+Reads a stored page (any combination of a DOM snapshot, HTML and a WebChain
+AX tree) and writes the filtered pseudo-HTML
 (`playwright_soup.txt`) and an annotated screenshot
 (`images/annotated_screenshot.png`). Every element keeps a `data-node-id`, the
 dataset's element id. Inputs and ids: `docs/page-extraction.md`; labels and
 pruning rules: `docs/page-extractor-spec.md`.
 
 ```bash
-uv run page-extractor https://www.bilibili.com/
-uv run page-extractor https://www.bilibili.com/ --html-path out/page.txt --headed
-uv run page-extractor --html page.html --ax ax_tree.json --screenshot screenshot.png
+uv run page-pruning --html page.html --ax ax_tree.json --screenshot screenshot.png
 ```
 
 ### Action Predictor (`src/action_predictor`)
@@ -68,4 +66,4 @@ The schema and the restrictions are in `util/dataset_import/common.py`.
 - WebLINX `page.html` holds the recorded boxes of the elements shown in the
   screenshot as `bounding_box_rect`, like Mind2Web pages.
 - No dataset has a DOM snapshot, so `dom_path` is always empty;
-  `page_extractor` reads the HTML and AX tree instead.
+  `page_pruning` reads the HTML and AX tree instead.

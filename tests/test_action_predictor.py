@@ -33,7 +33,7 @@ from action_predictor.decision_models import (
     OPENROUTER_API_KEY_ENV,
 )
 
-# A small pseudo-HTML sample in the page_extractor pretty-printed shape: one
+# A small pseudo-HTML sample in the page_pruning pretty-printed shape: one
 # element per line. Interactible lines carry data-interactible="true"; the
 # plain span and the closing/container lines do not qualify as candidates.
 SAMPLE_HTML = """\

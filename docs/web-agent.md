@@ -17,7 +17,7 @@ images, and the output directory.
 ## Turn
 1. The page is read from the browser server (`/snapshot`, `/screenshot`) and
    pruned with `PageExtractor`.
-2. Crops of images and icon-only controls (`page_extractor.batch.crop_elements`)
+2. Crops of images and icon-only controls (`page_pruning.batch.crop_elements`)
    are added, labelled with their `data-node-id`. A model that does not accept
    images gets none, with a warning at start.
 3. The model replies with one JSON object (the system prompt lists every

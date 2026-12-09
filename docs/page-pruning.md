@@ -1,6 +1,6 @@
-# Page extraction
+# Page pruning
 ## Purpose
-The page extractor turns a web page into a small tree for an LLM agent: it keeps
+The page pruning turns a web page into a sparse tree for an LLM agent: it keeps
 text, interactive elements, images and the general structure, and drops
 elements with little information. The tree is pseudo-HTML; the agent chooses an
 element by its `data-node-id`.
@@ -10,7 +10,7 @@ A page can be given as any combination of three sources:
 
 | source | where it comes from | gives |
 |---|---|---|
-| DOM snapshot | live browser (`PageExtractor.run`), snapshot archiver | structure, text, attributes, layout boxes, computed styles, click handlers, iframe content, current form state |
+| DOM snapshot | browser | structure, text, attributes, layout boxes, computed styles, click handlers, iframe content, current form state |
 | HTML | Mind2Web, Aguvis, WebLINX, WebChain `page.html` | structure, text, attributes; boxes only where written into the HTML |
 | AX tree | WebChain `ax_tree.json` | accessible role and name, offset size, which elements are exposed |
 
@@ -36,7 +36,8 @@ else AX tree.
 DOM snapshot details: boxes are moved by the document's scroll offset, so they
 are in the coordinates of the viewport screenshot. Each iframe's content is a
 separate snapshot document; it is attached under its `<iframe>` element, with
-boxes moved to viewport coordinates and cut to the frame. The current state of form fields replaces
+boxes moved to viewport coordinates and cut to the frame, and without area
+when the frame is hidden. The current state of form fields replaces
 the HTML defaults: typed text as `value`, ticked boxes as `checked`, chosen
 options as `selected`. Pseudo-elements (`::before`, `::marker`) are left out.
 
@@ -67,39 +68,33 @@ the parquet files (`gt_html_element`, `gt_ax_element`):
 An element without an id, or with a repeated one, gets `n<index>`.
 
 ## Pruning
-Every node gets three labels (`labels.py`), each true, false or unknown, since
-not every source can tell:
+Pruning (`pruning.py`) asks three questions about every node. Each answer is a
+label (`labels.py`): true, false or unknown, since not every input can tell.
 
-| label | true | false | unknown |
-|---|---|---|---|
-| visible | a box with area inside the viewport, and nothing hides it | it or an ancestor hides its subtree (`display:none`, `opacity:0`, the `hidden` attribute, a never-rendered tag…), its inherited `visibility` is hidden, or its box is outside the viewport or has no area; complete layout: no box | no complete layout and nothing decides |
-| interactible | a control (link with `href`, button, form field, option, label, summary), an interactive ARIA role, `tabindex` ≥ 0, `contenteditable`, its own click handler, or a pointer cursor that starts at the element (the parent has another cursor) | none of these and the source records click handlers and cursors (DOM snapshot); always for text, parts of an svg drawing and frames | none of these in HTML or an AX tree, where a JS click handler cannot be ruled out |
-| informative | media (`img`, `svg`, `video`, `canvas`, `audio`), a label (`aria-label`, `title`, `alt`, `placeholder`), page structure (headings, lists, tables, forms, landmarks and their roles), a background image, or own visible text | none of these; `aria-hidden` elements (decoration, still shown); text counts as content of its parent and the parts of an svg drawing as part of the svg | never: every source gives enough to decide |
+| question | concerns | on a certain no |
+|---|---|---|
+| rendered: does the browser draw the subtree at all? | the node and its descendants | delete the subtree |
+| shown: does the node itself appear on the screenshot? | the node only | drop it, unless kept content is inside it |
+| needed: is the element interactible or informative? | the element only | unwrap it: its kept content moves to its parent |
+
+An unknown label keeps the node. Pruning only deletes, drops and unwraps, so
+every output element is an input element with the same id. The output marks
+interactible elements with `data-interactible="true"` and keeps only useful
+attributes, with long values cut.
 
 The viewport is the screenshot: a stored page uses the screenshot size (a full
 page for Mind2Web), a live page the browser viewport. Complete layout means a
 DOM snapshot; HTML boxes may cover only some elements, so an HTML element
-without a box is unknown. Text without its own box (all HTML text except
-Mind2Web `<text>`) is shown where its parent's box is. The full rules are in
-`page-extractor-spec.md`.
+without a box is unknown. WebLINX boxes cover every element in the viewport,
+so there an element without a box is off screen. Text without its own box
+(all HTML text except Mind2Web `<text>`) is shown where its parent's box is.
 
-The rules (`modification_rules.py`) act only on the labels; unknown is kept:
-
-1. `RemoveInvisible`: remove every subtree in which nothing is visible. Text
-   that is not visible is never written.
-2. `UnwrapUninformative`: unwrap elements that are neither interactible nor
-   informative; their children and text move up to the parent.
-3. `MarkInteractible`: write `data-interactible="true"` on interactible
-   elements.
-4. `KeepAttrs`: keep only useful attributes, cut long values.
-
-The rules only remove and unwrap elements, so every output element is an input
-element with the same id. Without a DOM snapshot most plain `div`/`span`
-elements are of unknown interactibility and stay, so HTML and AX pages are
-pruned far less than DOM snapshots.
+Without a DOM snapshot most plain `div`/`span` elements are of unknown
+interactibility and stay, so HTML and AX pages are pruned far less than DOM
+snapshots.
 
 ## Batch extraction and crops
-`uv run page-extractor --parquet data/datasets/<name>/single_step.parquet data/datasets/<name>/multi_step.parquet --output-dir <dir>`
+`uv run page-pruning --parquet data/datasets/<name>/single_step.parquet data/datasets/<name>/multi_step.parquet --output-dir <dir>`
 extracts every step of `dataset_import` parquet files (`batch.py`). A step in
 several of the given files is extracted once. Output goes to `<dir>/<name>/`
 (a relative `<dir>` is resolved against the project root):
@@ -109,7 +104,7 @@ several of the given files is extracted once. Output goes to `<dir>/<name>/`
 - crops of elements with visual content from the screenshot as
   `crops/<trajectory>/<step>/<element_id>.png`: media (`img`, `svg`, `video`,
   `canvas`), `role="img"`, and icon-only controls (interactible by the
-  interactibility label, not a form field, no text and no image inside);
+  interactible label, not a form field, no text and no image inside);
 - each input file as `<file>.parquet` with `tree_path` and `crops` (list of
   `{element_id, crop_path}`), relative to `<dir>/<name>/`. The other path
   columns stay relative to the dataset directory.

@@ -1,5 +1,5 @@
 """
-Deterministic tests for the page_extractor pipeline.
+Deterministic tests for the page_pruning pipeline.
 
 Uses synthetic DOMSnapshots (see conftest.py) so the parser, pruning and builder
 can be exercised without a browser.
@@ -7,8 +7,8 @@ can be exercised without a browser.
 
 import pytest
 
-from page_extractor import (
-    Fate,
+from page_pruning import (
+    Decision,
     OutputConfig,
     OutputWriter,
     SnapshotParser,
@@ -19,7 +19,7 @@ from page_extractor import (
     rendered,
     shown,
 )
-from page_extractor.constants import MAX_ATTR_LEN
+from page_pruning.constants import MAX_ATTR_LEN
 
 DOCUMENT = {"name": "#document", "type": 9, "parent": -1}
 
@@ -408,8 +408,8 @@ def test_fate_names_the_question_that_decided(make_snapshot):
         {"name": "button", "type": 1, "parent": 4},                              # 5
     ]
     layout = {1: (0, 0, 0, 0), 3: (0, 5000, 40, 20), 4: (0, 0, 40, 20), 5: (0, 0, 40, 20)}
-    fates = prune(SnapshotParser(make_snapshot(spec, layout)))
-    assert fates[1:] == [Fate.NOT_RENDERED, Fate.NOT_RENDERED, Fate.NOT_SHOWN, Fate.NOT_NEEDED, Fate.KEPT]
+    decisions = prune(SnapshotParser(make_snapshot(spec, layout)))
+    assert decisions[1:] == [Decision.NOT_RENDERED, Decision.NOT_RENDERED, Decision.NOT_SHOWN, Decision.NOT_NEEDED, Decision.KEPT]
 
 
 def test_not_shown_element_is_dropped_when_nothing_inside_it_is_kept(make_snapshot):

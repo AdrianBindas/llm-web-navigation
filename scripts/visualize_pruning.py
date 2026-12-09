@@ -1,6 +1,6 @@
 """Draw a page tree before and after pruning, side by side, as an image.
 
-In the "Before" tree, every element is colored by its fate (pruning.Fate) and
+In the "Before" tree, every element is colored by its decision (pruning.Decision) and
 shows its labels: rendered, shown, interactible and informative. Attributes
 and text that the output leaves out are struck through. Meant for small pages.
 
@@ -19,20 +19,20 @@ from pathlib import Path
 from bs4 import NavigableString
 from graphviz import Digraph
 
-from page_extractor.constants import ELEMENT_NODE, KEEP_ATTRS, TEXT_NODE
-from page_extractor.html_builder import HtmlBuilder
-from page_extractor.labels import informative, interactible, rendered, shown
-from page_extractor.page_sources import load_page
-from page_extractor.pruning import Fate, prune
+from page_pruning.constants import ELEMENT_NODE, KEEP_ATTRS, TEXT_NODE
+from page_pruning.html_builder import HtmlBuilder
+from page_pruning.labels import informative, interactible, rendered, shown
+from page_pruning.page_sources import load_page
+from page_pruning.pruning import Decision, prune
 
 HIDDEN_ATTRS = {"data-node-id", "data-bounds"}
 MAX_VALUE_LEN = 30
 # fill, border, border style
 STYLES = {
-    Fate.KEPT: ("white", "black", "solid"),
-    Fate.NOT_RENDERED: ("#fde2e2", "#c62828", "dashed"),
-    Fate.NOT_SHOWN: ("#fff3cd", "#b8860b", "dashed"),
-    Fate.NOT_NEEDED: ("#eeeeee", "#757575", "dotted"),
+    Decision.KEPT: ("white", "black", "solid"),
+    Decision.NOT_RENDERED: ("#fde2e2", "#c62828", "dashed"),
+    Decision.NOT_SHOWN: ("#fff3cd", "#b8860b", "dashed"),
+    Decision.NOT_NEEDED: ("#eeeeee", "#757575", "dotted"),
 }
 # Green and purple match the annotated screenshot's plain and interactible boxes.
 LABELS = [
@@ -86,15 +86,15 @@ def box(tree, node, name, rows, style):
             f'bgcolor="{fill}" color="{border}" style="{border_style}">{head}{cells}</table>>')
 
 
-def before_label(tree, fates, node):
-    """An input element in the color of its fate."""
-    kept = fates[node] is Fate.KEPT
+def before_label(tree, decisions, node):
+    """An input element in the color of its decision."""
+    kept = decisions[node] is Decision.KEPT
     rows = [attr_row(key, value, struck=kept and key not in KEEP_ATTRS)
             for key, value in tree.attrs[node].items() if key not in HIDDEN_ATTRS]
-    rows += [text_row(tree.texts[child], struck=fates[child] is not Fate.KEPT)
+    rows += [text_row(tree.texts[child], struck=decisions[child] is not Decision.KEPT)
              for child in tree.children[node]
              if tree.node_types[child] == TEXT_NODE and tree.texts[child].strip()]
-    return box(tree, node, tree.tags[node], rows, STYLES[fates[node]])
+    return box(tree, node, tree.tags[node], rows, STYLES[decisions[node]])
 
 
 def after_label(tree, tag):
@@ -103,7 +103,7 @@ def after_label(tree, tag):
     text = " ".join(str(child) for child in tag.children if isinstance(child, NavigableString)).strip()
     if text:
         rows.append(text_row(text))
-    return box(tree, tree.index_by_id[tag["data-node-id"]], tag.name, rows, STYLES[Fate.KEPT])
+    return box(tree, tree.index_by_id[tag["data-node-id"]], tag.name, rows, STYLES[Decision.KEPT])
 
 
 def element_parent(tree, node):
@@ -115,7 +115,7 @@ def element_parent(tree, node):
 
 
 def draw(tree):
-    fates = prune(tree)
+    decisions = prune(tree)
     graph = Digraph(
         graph_attr={"label": LEGEND, "labelloc": "b", "fontname": "Helvetica", "fontsize": "11"},
         node_attr={"shape": "plaintext", "fontname": "Helvetica", "fontsize": "10"},
@@ -125,13 +125,13 @@ def draw(tree):
         before.attr(label="Before", fontsize="14")
         for node in range(tree.total_nodes):
             if tree.node_types[node] == ELEMENT_NODE:
-                before.node(f"b_{node}", label=before_label(tree, fates, node))
+                before.node(f"b_{node}", label=before_label(tree, decisions, node))
                 parent = element_parent(tree, node)
                 if parent != -1:
                     before.edge(f"b_{parent}", f"b_{node}")
     with graph.subgraph(name="cluster_after") as after:
         after.attr(label="After", fontsize="14")
-        for tag in HtmlBuilder(tree, fates).to_soup().find_all(attrs={"data-node-id": True}):
+        for tag in HtmlBuilder(tree, decisions).to_soup().find_all(attrs={"data-node-id": True}):
             name = "a_" + tag["data-node-id"]
             after.node(name, label=after_label(tree, tag))
             parent = tag.find_parent(attrs={"data-node-id": True})

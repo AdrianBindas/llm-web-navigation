@@ -1,5 +1,5 @@
 """Predict the next browser action for a task on a page extracted by
-page_extractor. Prints the action as JSON.
+page_pruning. Prints the action as JSON.
 
     uv run action-predictor playwright_soup.txt "Search for cats"
     uv run action-predictor playwright_soup.txt "Search for cats" --model openrouter
@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__.strip().splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("html", type=Path, help="Pseudo-HTML file written by page_extractor.")
+    parser.add_argument("html", type=Path, help="Pseudo-HTML file written by page_pruning.")
     parser.add_argument("task", help="Natural language description of the action.")
     parser.add_argument("--model", choices=MODELS, default="random",
                         help="Decision model backend (default: random).")
