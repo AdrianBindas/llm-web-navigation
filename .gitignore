@@ -232,5 +232,3 @@ data/parsed-old/
 # Hydra and W&B run outputs
 outputs/
 multirun/
-# Thesis text
-thesis

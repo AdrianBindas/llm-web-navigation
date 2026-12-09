@@ -1,0 +1,222 @@
+\chapter{Tables}\label{chap:tables}
+Values marked $^\dagger$ follow the cited works or common practice and were not tuned.
+
+\section{Actions and datasets}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|l|l}
+        \textbf{Action type} & \textbf{Target element required} & \textbf{Additional arguments} \\
+        \hline \hline
+        \texttt{click}        & yes & -- \\
+        \texttt{type}         & yes & text to type \\
+        \texttt{scroll}       & yes & signed motion amount \\
+        \texttt{hover}        & yes & -- \\
+        \texttt{press\_key}   & no  & key name \\
+        \texttt{select}       & yes & option \\
+        \texttt{drag}         & yes & signed motion amount \\
+        \texttt{right\_click} & yes & -- \\
+        \texttt{copy}         & yes & text to copy \\
+        \texttt{paste}        & yes & text to paste \\
+        \texttt{navigate\_to}  & no  & url \\
+        \texttt{back}         & no  & -- \\
+        \texttt{finish}       & no  & -- \\
+    \end{tabular}
+    \caption{Action types of the agent.}
+    \label{tab:actions}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|l|l|l|l|r|r}
+        \textbf{Dataset} & \textbf{Page source} & \textbf{Element positions} & \textbf{Screenshot} & \textbf{Step instruction} & \textbf{Tasks} & \textbf{Steps} \\
+        \hline \hline
+        Mind2Web & HTML           & recorded           & whole page & no  & $X$ & $X$ \\ % TODO: task and step counts
+        Aguvis   & HTML           & recorded           & whole page & yes & $X$ & $X$ \\
+        WebChain & HTML, AX tree  & target only        & viewport   & no  & $X$ & $X$ \\
+        WebLINX  & HTML           & elements on screen & viewport   & yes & $X$ & $X$ \\
+    \end{tabular}
+    \caption{What each dataset provides and how many of its tasks and steps I use. Every dataset has an instruction for the whole task. Aguvis adds a step instruction and written reasoning to Mind2Web training steps and takes its pages from Mind2Web.}
+    \label{tab:datasets}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{p{2.6cm}|p{3.6cm}|p{3.6cm}|p{3.2cm}}
+        \textbf{Signal} & \textbf{DOM snapshot} & \textbf{HTML} & \textbf{AX tree} \\
+        \hline \hline
+        Structure, text, attributes & all & all & roles and accessible names, no text \\
+        Positions & every rendered node & only where the dataset recorded them & size only \\
+        Visibility & bounding box, computed styles, \texttt{hidden} & \texttt{hidden}, inline \texttt{style} & zero size \\
+        Interactivity & tag, ARIA role, computed \texttt{cursor}, click listeners & tag, ARIA role, inline click handlers; click listeners in Mind2Web & accessible role \\
+    \end{tabular}
+    \caption{Signals available from each page source. A node whose visibility or interactivity cannot be decided from its source is kept.}
+    \label{tab:page-sources}
+\end{table}
+
+\section{Page capture and pruning}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|l}
+        \textbf{Setting} & \textbf{Value} \\
+        \hline \hline
+        Browser & Chromium (Playwright), headless \\
+        Viewport & $1280 \times 800$ px \\
+        Locale, time zone & \texttt{en-US}, \texttt{Europe/Bratislava} \\
+        User agent & Chrome 124 on Windows 10 \\
+        Page load event & \texttt{load}, timeout 60~s \\
+        Network idle wait & at most 3~s \\
+        Additional render wait & 1.5~s \\
+    \end{tabular}
+    \caption{Browser settings used to capture page snapshots.}
+    \label{tab:browser-config}
+\end{table}
+
+\subsection{Rendered and shown nodes}\label{tab:visibility}
+A node is \textit{not rendered}, and is removed with its subtree, if the node or one of its ancestors
+\begin{itemize}
+    \item is a \texttt{noscript} or \texttt{template} element, or an \texttt{input} of type \texttt{hidden};
+    \item has the computed style \texttt{display: none} or \texttt{opacity: 0}, or is a table row or row group with \texttt{visibility: collapse};
+    \item is hidden by default and the page does not override it, that is, it neither sets its \texttt{display} nor gives it a box with area: elements such as \texttt{head}, \texttt{script} and \texttt{style}, elements with the \texttt{hidden} attribute, and closed \texttt{dialog} elements; or
+    \item lies inside a closed \texttt{details} element other than in its \texttt{summary}, or inside an element with \texttt{hidden="until-found"}.
+\end{itemize}
+A rendered node is \textit{shown} if its inherited \texttt{visibility} is not \texttt{hidden} or \texttt{collapse} and its bounding box has an area and overlaps the viewport. Text without its own box takes the box of its element. A node without a box is not shown when the source records the boxes of all nodes (DOM snapshot) or of all nodes in the viewport (WebLINX); otherwise it is kept.
+
+\subsection{Interactive elements}\label{tab:interactivity}
+An element is \textit{interactive} if at least one of the following holds:
+\begin{itemize}
+    \item its tag is \texttt{button}, \texttt{input}, \texttt{select}, \texttt{textarea}, \texttt{option}, \texttt{label} or \texttt{summary}, or it is a link with an \texttt{href};
+    \item its ARIA \texttt{role} marks it as a control, for example \texttt{button}, \texttt{link}, \texttt{checkbox}, \texttt{tab}, \texttt{menuitem}, \texttt{combobox} or \texttt{textbox} (16 roles in total);
+    \item it has a \texttt{tabindex} of at least 0 or is \texttt{contenteditable};
+    \item the browser reports a click listener on it; or
+    \item its computed \texttt{cursor} is \texttt{pointer} and the cursor of its parent is not.
+\end{itemize}
+An element that meets none of these is not interactive when the source records click listeners and cursors (DOM snapshot), and is kept otherwise. Parts of an \texttt{svg} drawing are not interactive without one of these signals. A frame (\texttt{iframe}, \texttt{frame}, \texttt{object}, \texttt{embed}) is not interactive itself, because a click inside it reaches the document it shows; when the source does not contain that document, the frame is kept.
+
+\subsection{Informative elements}\label{tab:informative}
+An element is \textit{informative} if at least one of the following holds:
+\begin{itemize}
+    \item it is a media element: \texttt{img}, \texttt{svg}, \texttt{video}, \texttt{canvas} or \texttt{audio};
+    \item it forms the page structure: a heading, list, list item, table, table row or cell, form, fieldset, dialog or landmark such as \texttt{nav}, \texttt{main}, \texttt{header} or \texttt{footer}, or it has the ARIA role of one of these or of a composite widget such as \texttt{menu}, \texttt{listbox}, \texttt{tablist} or \texttt{grid};
+    \item it has a non-empty \texttt{aria-label}, \texttt{title}, \texttt{alt} or \texttt{placeholder};
+    \item it has a CSS background image; or
+    \item it directly contains non-empty text that is rendered and not known to be off screen.
+\end{itemize}
+Elements with \texttt{aria-hidden="true"}, which the page marks as decoration, and parts of an \texttt{svg} drawing, which form one picture with the \texttt{svg} element, are never informative.
+
+\subsection{Nodes with an image embedding}\label{tab:image-nodes}
+An image embedding is computed only for nodes with a bounding box that are
+\begin{itemize}
+    \item media elements that show a picture: \texttt{img}, \texttt{svg}, \texttt{video} and \texttt{canvas}, and elements with \texttt{role="img"}; or
+    \item controls without text: interactive elements that contain neither text nor such a media element. Form fields (\texttt{input}, \texttt{select}, \texttt{textarea}, \texttt{option}) are excluded, because they show their value as text.
+\end{itemize}
+
+\section{Parameters}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{p{6cm}|p{4.5cm}|l}
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \hline \hline
+        Computed styles captured & \texttt{display}, \texttt{visibility}, \texttt{opacity}, \texttt{cursor}, \texttt{background-image} & \ref{sec:snapshot} \\
+        Maximum attribute length & 120 characters & \ref{sec:tree-pruning} \\
+        Node budget at the start of a step & $X$ nodes & \ref{sec:traversal} \\ % TODO: node budget
+        Length of the subtree preview of a collapsed node & $X$ tokens & \ref{sec:traversal} \\ % TODO: preview length
+        Maximum expansions per step & 4$^\dagger$ & \ref{sec:traversal} \\
+    \end{tabular}
+    \caption{Parameters of page capture, pruning and tree traversal.}
+    \label{tab:params-data}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{p{6cm}|p{4.5cm}|l}
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \hline \hline
+        Image encoder & \texttt{nomic-embed-vision-v1.5} & \ref{sec:image-embedding} \\
+        Image embedding size & 768 & \ref{sec:projector} \\
+        Crop resolution & encoder input resolution & \ref{sec:image-embedding} \\
+        Projector & two-layer MLP with GELU$^\dagger$, as in LLaVA-1.5, from 768 to 3072 & \ref{sec:projector} \\
+        Modality dropout of image, text & 0.2, 0.1$^\dagger$ & \ref{sec:modality-dropout} \\
+        Point of the box used as position & centre$^\dagger$ & \ref{sec:positional-embedding} \\
+        Rotated dimension pairs for $x$, $y$, $k$ & 16, 16, 16$^\dagger$ of the 48 pairs that Phi-4 Mini rotates per attention head & \ref{sec:positional-embedding} \\
+        Position grid resolution & 8~px per unit$^\dagger$ ($160 \times 100$ grid; smaller than most icons) & \ref{sec:positional-embedding} \\
+    \end{tabular}
+    \caption{Parameters of node embedding.}
+    \label{tab:params-embedding}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|l|l|l|l}
+        \textbf{Model} & \textbf{Parameters} & \textbf{RoPE in every layer} & \textbf{Languages} & \textbf{Licence} \\
+        \hline \hline
+        Phi-4 Mini   & 3.8B & yes & more than 20 & MIT \\
+        Llama 3.2    & $X$  & $X$ & $X$ & $X$ \\ % TODO: fill from model cards
+        Bonsai 2     & $X$  & $X$ & $X$ & $X$ \\
+        Ouro         & $X$  & $X$ & $X$ & $X$ \\
+        Nanbeige 4.2 & $X$  & $X$ & $X$ & $X$ \\
+    \end{tabular}
+    \caption{Candidates for the base model, as stated in their model cards.}
+    \label{tab:base-models}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{p{6cm}|p{4.5cm}|l}
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \hline \hline
+        Base model & Phi-4 Mini, 3.8B parameters & \ref{sec:base-model} \\
+        Hidden size & 3072 & \ref{sec:base-model} \\
+        Number of memory tokens & 16$^\dagger$ & \ref{sec:memory} \\
+        Number of node identifiers & 512$^\dagger$ & \ref{sec:output-heads} \\
+        Shared adapter: rank, $\alpha$, target matrices & 16, 32, all attention and MLP projections$^\dagger$ & \ref{sec:lora} \\
+        Task adapters (aLoRA): rank, $\alpha$, target matrices & 32, 64, attention projections$^\dagger$; rank as used by the aLoRA authors & \ref{sec:lora} \\
+        Memory adapter: rank, $\alpha$, target matrices & 16, 32, all attention and MLP projections$^\dagger$ & \ref{sec:lora} \\
+        Invocation sequences of task adapters & one reserved token per task$^\dagger$ & \ref{sec:lora} \\
+        Output layer & base model's, frozen and shared by all tasks & \ref{sec:output-heads} \\
+        Act/escalate classifier & logistic regression on mean-pooled keys and values of the last layer$^\dagger$ & \ref{sec:act-escalate} \\
+        Escalation threshold & set for a recall of 0.95 on risky validation steps$^\dagger$ & \ref{sec:act-escalate} \\
+    \end{tabular}
+    \caption{Parameters of the decoder.}
+    \label{tab:params-decoder}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{p{6cm}|p{4.5cm}|l}
+        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \\
+        \hline \hline
+        Datasets & Mind2Web, Aguvis, WebChain, WebLINX & \ref{sec:datasets} \\
+        Alignment objectives and their ratio & node text from image and spatial questions, 1:1$^\dagger$ & \ref{sec:training-alignment} \\
+        Mixing ratio of task losses & selection to description 3:1$^\dagger$ & \ref{sec:training-lora} \\
+        Reinforcement learning algorithm & GRPO$^\dagger$ (no value model, small memory footprint) & \ref{sec:training-traversal} \\
+        Penalty per expansion beyond the oracle path & 0.05$^\dagger$ & \ref{sec:training-traversal} \\
+        Steps of backpropagation through memory & 4$^\dagger$, the largest value used in RMT & \ref{sec:training-memory} \\
+        Maximum steps per sample in each curriculum phase & 1, 2, 4, 8$^\dagger$ & \ref{sec:training-memory} \\
+        Weight of risky steps in the escalation loss & inverse class frequency$^\dagger$ & \ref{sec:training-escalate} \\
+        Model that generates descriptions and risk labels & $X$ & \ref{sec:training-lora}, \ref{sec:training-escalate} \\ % TODO: labelling model
+        Optimizer & AdamW$^\dagger$ & \ref{sec:training} \\
+        Learning rate & $10^{-3}$ for the projector and identifier vectors, $2 \cdot 10^{-4}$ for adapters$^\dagger$ & \ref{sec:training} \\
+        Batch size, epochs per stage & $X$, $Y$ & \ref{sec:training} \\ % TODO: batch size and epochs
+        Model pruning criterion and ratio & activation-based importance, 20\% of units$^\dagger$; structured & \ref{sec:model-pruning} \\
+        Quantization & 4-bit weights, NF4$^\dagger$ (allows QLoRA-style recovery training) & \ref{sec:quantization} \\
+        Hardware & $X$ & \ref{sec:implementation} \\ % TODO: hardware
+    \end{tabular}
+    \caption{Parameters of training and compression.}
+    \label{tab:params-training}
+\end{table}
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{p{6cm}|p{7cm}}
+        \textbf{Question} & \textbf{Answer} \\
+        \hline \hline
+        Which element is directly above / below / left of / right of [j]? & the nearest node in that direction whose box overlaps the box of [j] on the other axis \\
+        Which element is closest to [j]? & the node whose box centre is nearest to the centre of [j] \\
+        Which element contains the text ``$t$''? & the node whose own text contains $t$ \\
+    \end{tabular}
+    \caption{Question templates of the spatial alignment objective$^\dagger$. [j] and the answer are node identifiers; $t$ is a text taken from the page.}
+    \label{tab:spatial-questions}
+\end{table}

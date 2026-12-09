@@ -1,489 +1,268 @@
 \chapter{Methodology}\label{chap:method}
-% \unsure{} marks statements that are not yet decided or verified.
-\newcommand{\unsure}[1]{\textbf{[#1]}}
 
-I propose a web agent that predicts the next browser action from a natural-language instruction and the current state of a web page. The design follows three goals set out in the previous chapter. The agent should be \textit{accessible}, so that it runs locally on consumer hardware and keeps user data private; \textit{robust}, so that it handles websites in any language and of any complexity; and \textit{selective}, so that it spends computation only on the parts of a page that matter for the task.
+In this work I present a web agent that predicts the next browser action from a natural-language instruction and the current state of a web page. The design follows three goals set out in the previous chapter. The agent should be \textit{accessible}, so that it runs locally on consumer hardware and keeps user data private; \textit{robust}, so that it handles websites in any language and of any complexity; and \textit{selective}, so that it spends computation only on the parts of a page that matter for the task.
 
-The method differs from existing approaches in three ways. First, the page is represented as a pruned tree of elements, each embedded from both its text and its image crop, instead of as a full screenshot or a full HTML document. Second, the model reads the tree from coarse to fine: it sees collapsed subtrees and expands only the branches it needs. Third, the page is encoded once and the encoding is reused by several small task-specific components, and across steps only the elements that changed are encoded again.
+The method differs from existing approaches in its focus on optimization. The page is represented as a sparse representation, tree of elements, each represented by its attributes, instead of as a full screenshot or a full HTML document. Leveraging the hierarchical representation, the model sees only collapsed subtrees at first and expands only the branches it needs. This allows model to focus on important parts of the context without overwhelming it with less relevant elements.
+Another optimization layer is used when the page is encoded. The encoding of elements is executed once and the encoding is reused several times and across multiple steps while only the elements that changed are encoded again.
+Finally, after training the model is pruned and quantized, aiming to bring its scale closer to what local personal devices are able to handle.
 
 \section{Problem formulation}\label{sec:problem}
-An episode starts with an instruction $I$ written in natural language, for example \textit{``Add the cheapest USB-C cable to the cart''}. At each step $t$ the agent observes the page state $s_t$, which consists of the DOM snapshot and a screenshot of the browser viewport. The agent outputs either an action
-\[
-    a_t = (\tau_t, e_t, \alpha_t),
-\]
-where $\tau_t$ is the action type, $e_t$ the target element and $\alpha_t$ the action arguments, or a decision to escalate and return control to the user. The browser executes $a_t$, which produces the next state $s_{t+1}$. The episode ends when the agent outputs the \texttt{finish} action or escalates.
+A session starts when user prompts agent with an instruction $I$ written in natural language, for example \textit{``Add the cheapest USB-C cable to the cart''}. At each step $t$ the agent observes the page state $s_t$, which is reconstructed from the DOM snapshot, HTML, AX tree and a screenshot of the browser viewport. The agent is trained to execute two tasks.
+First, it can output a natural language response, that describes the current page or answers user query $I$ about the content of the page.
+Second, it can provide an action $a_t$ of a type $\tau_t$ with attributes $\alpha_t$. The browser executes $a_t$, which produces the next state $s_{t+1}$. The agent continues until the task described in $I$ is achieved or independent classifier decides the action requires escalation. In that case, the session is paused and model communicates with the user using natural language, similar as in the first task. Model can ask user to provide additional information or manually interact with the website. The reply of the user is appended to the instruction, and the session continues.
 
-The action types are \texttt{click}, \texttt{type}, \texttt{scroll}, \texttt{hover}, \texttt{press\_key} and \texttt{finish}. Table~\ref{tab:actions} lists the target and arguments each type requires. \unsure{Action set taken from the design specification; confirm it is final, e.g.\ whether \texttt{drag}, \texttt{right click} and \texttt{select} are included.}
+Table~\ref{tab:actions} lists the action types, the target and the arguments each type requires.
 
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{l|l|l}
-        \textbf{Action type} & \textbf{Target element} & \textbf{Arguments} \\
-        \hline \hline
-        \texttt{click}      & required & -- \\
-        \texttt{type}       & required & text to type \\
-        \texttt{scroll}     & required & direction (\texttt{up} or \texttt{down}) \\
-        \texttt{hover}      & required & -- \\
-        \texttt{press\_key} & --       & key name \\
-        \texttt{finish}     & --       & -- \\
-    \end{tabular}
-    \caption{Action space of the agent.}
-    \label{tab:actions}
-\end{table}
+\section{Datasets}\label{sec:datasets}
+I use four datasets of recorded web tasks: Mind2Web~\parencite{deng_mind2web_2023}, Aguvis~\parencite{xu_aguvis_2024}, WebChain and WebLINX. Each task is a sequence of steps. A step consists of the page as it looked before the step, a screenshot, and the action a person took, including its target element. Table~\ref{tab:datasets} summarises what each dataset provides and how many of its tasks and steps I use. % TODO cite: WebChain; Lù et al., WebLINX (2024)
+
+Every dataset has an instruction for the whole task, and some also have an instruction for each step. Aguvis adds to the Mind2Web training steps a short instruction for each step and a written observation and reasoning. Its pages come from Mind2Web, so I take each annotated task from Aguvis rather than Mind2Web, and no step is used twice. WebLINX records a chat between an instructor and a navigator; the latest message of the instructor serves as the instruction of each step. Steps with their own instruction can be used alone, while Mind2Web and WebChain steps are used only within their whole task.
+
+I convert all datasets to one common format, with the same action types, positions in screenshot pixels, and the target given by the identifier of an element in the stored page. Steps that break a consistency rule, for example a \texttt{type} action without text or a target that is missing from its page, stay in the history of their task but are not trained or evaluated on.
+
+None of the dataset versions I use comes with a DOM snapshot. Mind2Web, Aguvis and WebLINX provide the HTML, and WebChain the HTML and the AX tree. The parser reads these sources too (Section~\ref{sec:tree-parser}), but they carry fewer signals than a snapshot (Table~\ref{tab:page-sources}): styles set in stylesheets, the mouse cursor and click listeners added by scripts are not recorded. When a source cannot tell whether a node is visible or interactive, the node is kept. Pages from the datasets are therefore pruned less than live pages, but a missing signal never removes a node.
+
+Positions and image crops depend on recorded element positions. Mind2Web and WebLINX record them for the elements on the screenshot. Mind2Web screenshots show the whole page rather than only the visible part, so its pages contain more nodes than a live page. WebChain records only the position of the target. If the target alone had a position and an image crop, the model could learn to select the node that has them, so I use neither positions nor crops for WebChain pages. Their nodes get the positions of ordinary text (Section~\ref{sec:positional-embedding}), and modality dropout (Section~\ref{sec:modality-dropout}) prepares the model for nodes without a crop.
+
+The target element of each step is mapped to a node of the pruned tree. If pruning removed the target, the step cannot be learned, and I count it as a pruning error. This happens in $X$\% of the steps. % TODO: share of pruning errors
+Pruning errors are left out of training. In evaluation they count as wrong predictions. The evaluation splits are held out from all training stages.
 
 \section{Overview}\label{sec:overview}
-% TODO: add a figure of the pipeline (based on the Excalidraw diagram).
-Each step runs the following pipeline:
+
+\begin{figure}
+    \centering
+    \includegraphics[angle=90,height=\textheight]{assets/method_diagram.png}
+    \caption{Overview of the method.}
+    \label{fig:method_diagram}
+\end{figure}
+
 \begin{enumerate}
-    \item \textbf{Website data} (Section~\ref{sec:website-data}). The browser captures a DOM snapshot and a screenshot, which are parsed into a tree of elements with their positions on screen.
-    \item \textbf{Tree pruning} (Section~\ref{sec:tree-pruning}). Rules remove elements that are hidden, empty or purely structural, leaving a small tree of visible content and interactive elements.
-    \item \textbf{Node embedding} (Section~\ref{sec:node-embedding}). Each remaining element is turned into a short sequence of vectors from its text, its position and, where it adds information, its image crop.
-    \item \textbf{Decoder transformer} (Section~\ref{sec:decoder}). A looped decoder-only language model reads the instruction, the step memory and the embedded tree, expands tree branches as needed, and passes its state to task-specific output heads that select the action and decide whether to escalate.
+    \item \textbf{Website data} (Section~\ref{sec:website-data}). The browser captures a snapshot and a screenshot, which are parsed into a tree of elements with their positions on screen.
+    \item \textbf{Tree pruning} (Section~\ref{sec:tree-pruning}). Rules remove elements that are hidden, off screen or used only for layout, leaving a sparse tree of visible content and interactive elements.
+    \item \textbf{Node embedding} (Section~\ref{sec:node-embedding}). Each remaining element is encoded into model space along with its attributes, position and optionally its image crop.
+    \item \textbf{Decoder transformer} (Section~\ref{sec:decoder}). A decoder-only language model reads the instruction, the step memory and the embedded tree, expands tree branches as needed, and generates the action through task-specific adapters; a classifier decides whether to escalate.
     \item \textbf{Optimizations} (Section~\ref{sec:optimizations}). After the action is executed, only changed elements are embedded again; the model is pruned and quantized to reduce its size.
 \end{enumerate}
 
 \section{Website Data}\label{sec:website-data}
 \subsection{Raw website snapshot}\label{sec:snapshot}
-A web page can be observed in two ways. The \textit{Document Object Model} (DOM) is the tree of elements that the browser builds from the HTML source and updates as scripts run. It is cheap to obtain and contains the text, attributes and structure of the page, but much of it, such as scripts, styles and invisible containers, carries no meaning for a user. The \textit{screenshot} shows the page as a user sees it, including images, icons and layout, but processing a high-resolution image with a language model is expensive. I use both: the DOM provides the structure and text, and the screenshot provides the visual appearance of each element.
+A web page can be observed in two ways. The \textit{Document Object Model} (DOM) is the tree of elements that the browser builds from the HTML source and updates as scripts run. It is cheap to obtain and contains the text, attributes and structure of the page, but much of it, such as scripts, styles and invisible containers, carries no meaning for a user. The \textit{screenshot} shows the page as a user sees it, including images, icons and layout, but processing a high-resolution image with a language model is expensive. The method uses both textual and image representation: the DOM provides the structure and text, and the screenshot supplements the image for elements that are not represented in DOM (e.g., canvas, image).
 
-I load pages in the Chromium browser controlled by Playwright\footnote{\url{https://playwright.dev}}. The browser uses a fixed viewport of $1280 \times 800$ pixels, an English locale and a desktop user agent. After the page reports the \texttt{load} event, I wait up to 3~s for network activity to stop and then a further 1.5~s so that scripts can finish rendering. Table~\ref{tab:browser-config} lists all settings.
+The pipeline loads pages in the Chromium browser controlled by Playwright\footnote{\url{https://playwright.dev}}. Table~\ref{tab:browser-config} lists all settings.
 
-Once the page has settled, I capture two artifacts at the same moment:
-\begin{itemize}
-    \item a screenshot of the viewport, and
-    \item a DOM snapshot obtained through the Chrome DevTools Protocol method \texttt{DOMSnapshot.captureSnapshot}\footnote{\url{https://chromedevtools.github.io/devtools-protocol/tot/DOMSnapshot/}}.
-\end{itemize}
-Unlike the HTML source, the snapshot describes the page after rendering. For every node it contains the tag name, attributes, text and parent, and for every rendered node its bounding box $(x, y, w, h)$ in viewport pixels and the computed values of the CSS properties \texttt{display}, \texttt{visibility}, \texttt{opacity}, \texttt{cursor} and \texttt{background-image}. It also flags nodes that have a click event listener, which reveals interactive elements that are not marked as such in the HTML, for example a \texttt{div} with a click handler added by a JavaScript framework.
+Once the page has settled, browser captures both screenshot and snapshot through Chrome DevTools Protocol\footnote{\url{https://chromedevtools.github.io/devtools-protocol/tot/DOMSnapshot/}}.
 
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{l|l}
-        \textbf{Setting} & \textbf{Value} \\
-        \hline \hline
-        Browser & Chromium (Playwright), headless \\
-        Viewport & $1280 \times 800$ px \\
-        Locale, time zone & \texttt{en-US}, \texttt{Europe/Bratislava} \\
-        User agent & Chrome 124 on Windows 10 \\
-        Page load event & \texttt{load}, timeout 60~s \\
-        Network idle wait & at most 3~s \\
-        Additional render wait & 1.5~s \\
-        Bot-detection evasion & \texttt{playwright-stealth} \\
-    \end{tabular}
-    \caption{Browser settings used to capture page snapshots.}
-    \label{tab:browser-config}
-\end{table}
+Unlike the HTML source, the snapshot describes the page after rendering. For every node it contains the tag name, attributes, text and parent, and for every rendered node its bounding box $(x, y, w, h)$ in viewport pixels, computed values of relevant CSS properties and determines whether the node is interactive.
 
 \subsection{Tree Parser}\label{sec:tree-parser}
-The snapshot stores the DOM as flat arrays indexed by node, with each node pointing to its parent. The parser rebuilds the tree by inverting the parent pointers into child lists and attaches to each node its bounding box and computed style.
+The snapshot stores the DOM as flat arrays indexed by node, with each node pointing to its parent. The parser rebuilds the tree and attaches to each node a unique ID, respective attributes, and a bounding box.
+The datasets (Section~\ref{sec:datasets}) provide HTML or AX trees instead of a DOM snapshot. The parser was therefore designed to be flexible, and to support parsing not only DOM but also HTML and AX tree, along with other information provided by the authors.
 
-A node is \textit{visible} if it satisfies all of the following:
+
+\section{Tree pruning}\label{sec:tree-pruning}
+A typical web page contains thousands of DOM nodes, most of which are layout containers, scripts or styling. Feeding all of them to a language model would be slow and would hide the few elements that matter among many that do not. Tree pruning removes such nodes with fixed rules, before any learned model runs. The rules do not depend on the instruction, so they are cheap and deterministic.
+
+Pruning asks three questions about every node, starting from the leaves:
 \begin{enumerate}
-    \item it has a bounding box with positive width and height,
-    \item the box overlaps the viewport,
-    \item its computed style is not \texttt{display: none}, \texttt{visibility: hidden}, \texttt{visibility: collapse} or \texttt{opacity: 0}, and
-    \item it has neither the \texttt{hidden} attribute nor \texttt{aria-hidden="true"}.
+    \item \textit{Is the node rendered?} A node that the browser does not draw, for example because of \texttt{display: none}, is removed together with its subtree.
+    \item \textit{Is the node shown?} A node outside the viewport or without area is removed, unless it contains nodes that are kept.
+    \item \textit{Is the element needed?} An element that is neither \textit{interactive} nor \textit{informative} is replaced by its children.
 \end{enumerate}
-Children of a node with \texttt{display: none} have no bounding box, so they fail the first condition without an explicit check of their ancestors. The second condition limits the agent to what the user would see on the screen. Content below the visible area is not lost: the agent reaches it with the \texttt{scroll} action, as a person would.
+Text is content of its element, so only the first two questions apply to it. A node is removed only when the answer is certainly no; when the source cannot answer a question, the node is kept. Appendix~\ref{tab:visibility}, \ref{tab:interactivity} and \ref{tab:informative} list the rules for each question.
+The specific rules were validated on the datasets (Section~\ref{sec:datasets}), some of which include solely HTML or AX tree representations of websites.
 
-The parser then serializes the tree into HTML. Each element keeps its tag and attributes and receives two extra attributes: a node identifier, which links it back to the snapshot, and its bounding box. Text nodes that are not visible are dropped; visible ones are wrapped in a \texttt{span} with their own bounding box, so every piece of text has a known position on the screenshot. This full tree is the input to the pruning rules.
-
-\section{Tree Pruning}\label{sec:tree-pruning}
-A typical web page contains thousands of DOM nodes, most of which are layout containers, scripts or styling. Feeding all of them to a language model would be slow and would hide the few elements that matter among many that do not. Tree pruning removes such nodes with fixed rules, before any learned model runs. The rules do not depend on the instruction, so they are cheap and their result can be inspected and verified by hand. \unsure{The design diagram labels this stage ``candidate selection'' and requires it to be verifiable, possibly using mechanistic interpretability. Is the rule-based pruning the whole candidate selection, or will a learned or instruction-dependent filter follow it?}
-
-The rules rely on two definitions. An element is \textit{interactive} if any of the following holds:
-\begin{itemize}
-    \item its tag is one of \texttt{a}, \texttt{button}, \texttt{input}, \texttt{select}, \texttt{textarea}, \texttt{option}, \texttt{label}, \texttt{summary}, \texttt{details}, \texttt{form} or \texttt{fieldset};
-    \item its ARIA \texttt{role} marks it as a control, for example \texttt{button}, \texttt{link}, \texttt{checkbox}, \texttt{tab}, \texttt{menuitem}, \texttt{combobox} or \texttt{textbox} (21 roles in total);
-    \item its computed \texttt{cursor} is \texttt{pointer}; or
-    \item the browser reports a click listener on it.
-\end{itemize}
-An element has \textit{direct content} if it is an \texttt{img}, \texttt{video}, \texttt{canvas} or \texttt{audio} element, has such an element as a direct child, contains non-empty text directly, or has a CSS background image.
-
-\subsection{Rules}\label{sec:pruning-rules}
-The rules run in the order below; later rules assume the earlier ones have already run. To \textit{unwrap} an element means to remove the element but keep its children, which take its place in the parent.
-
-\begin{enumerate}
-    \item \textbf{Strip non-content tags.} Remove, with their whole subtree, the tags \texttt{script}, \texttt{style}, \texttt{link}, \texttt{meta}, \texttt{noscript}, \texttt{head}, the SVG tags \texttt{svg}, \texttt{path}, \texttt{symbol}, \texttt{defs} and \texttt{use}, and the embedding tags \texttt{iframe}, \texttt{object}, \texttt{embed} and \texttt{applet}.
-    \item \textbf{Unwrap hidden elements.} Unwrap every element that is not visible. Its visible descendants are kept, since an invisible container can still hold visible content.
-    \item \textbf{Unwrap structural elements.} Going from the leaves to the root, unwrap every element that is neither interactive nor has direct content. This removes the many \texttt{div} and \texttt{span} wrappers that only serve layout.
-    \item \textbf{Mark interactive elements.} Add the attribute \texttt{data-interactible="true"} to every interactive element, so that later stages can read this property directly.
-    \item \textbf{Collapse single-child wrappers.} If a non-interactive element has exactly one child element, no text of its own and no informative attribute, unwrap it. Repeat until no such element remains.
-    \item \textbf{Compact nested interactive elements.} An interactive element whose only child is non-interactive is merged into the child, which inherits the interactive mark; this is skipped if the parent is a form control, a link with an \texttt{href} or has its own click listener. When both parent and child are interactive, they are merged only if the child is interactive merely because it inherited \texttt{cursor: pointer} from the parent; the child then receives the parent's attributes, such as \texttt{href}, and keeps its own, tighter bounding box. Repeat until nothing changes.
-    \item \textbf{Remove empty elements.} Remove HTML comments and every element that has no text, no informative attribute and no bounding box.
-    \item \textbf{Keep informative attributes.} Drop all attributes except \texttt{href}, \texttt{src}, \texttt{alt}, \texttt{title}, \texttt{aria-label}, \texttt{role}, \texttt{type}, \texttt{name}, \texttt{placeholder}, \texttt{value}, \texttt{action}, the bounding box and the interactive mark. Values longer than 120 characters are truncated, which removes inline scripts and long tracking URLs.
-\end{enumerate}
-
-The result is a tree whose nodes are either interactive elements or elements with visible content, each with a bounding box. \unsure{Report the average number of nodes before and after pruning on the evaluation datasets.}
-% TODO: Figure: a page screenshot with pruned nodes drawn as boxes (interactive vs content), and the matching pruned HTML excerpt.
+The result is a tree whose nodes are either interactive elements or elements with visible content, each with a bounding box. On the pages of the four datasets, pruning removes $X$\% of the nodes. % TODO: measure over all datasets; the earlier 46.3% came from a single page in visualize_pruning.py
 
 \section{Node embedding}\label{sec:node-embedding}
-After pruning, each node $v$ has a text $x_v$, an image crop $c_v$ cut from the screenshot along its bounding box, and the bounding box $b_v = (x, y, w, h)$. Node embedding converts these into vectors of the decoder's hidden size $d$, so that the decoder can read the page in the same way it reads text.
+After pruning, each node might have a text, an image crop cut from the screenshot along its bounding box, and the bounding box $(x, y, w, h)$.
 
-I consider two variants, which differ in how many vectors represent one node:
-\begin{itemize}
-    \item \textbf{Vector variant.} Each node becomes one vector. The text and the image are each compressed by an embedding model, and the node's position is encoded with a two-dimensional rotary embedding over $(x, y)$.
-    \item \textbf{Token variant.} Each node becomes a short sequence of tokens. The text is split by the decoder's own tokenizer, and each token's position is encoded with a three-dimensional rotary embedding over $(x, y, k)$, where $k$ is the index of the token within the node.
-\end{itemize}
-The vector variant produces far fewer inputs, which follows the goal of selectivity: a page with $N$ nodes costs about $N$ positions instead of $N$ times the average token count of a node. The token variant keeps the input in the space the language model was pretrained on and preserves the exact wording, which matters for elements such as prices, dates or search fields. \unsure{Both variants are evaluated, or one is chosen after a pilot experiment?}
+Each node becomes a short sequence of tokens. The text is split by the decoder's own tokenizer, and each token's position is encoded with a three-dimensional rotary embedding over $(x, y, k)$, where $k$ is the index of the token within the node.
 
 \subsection{Text embedding}\label{sec:text-embedding}
-The text $x_v$ of a node is its serialized form after pruning: the tag, the kept attributes and the text the node contains directly, for example \texttt{<a href="/cart" aria-label="Cart">Cart (2)</a>}. Attributes such as \texttt{aria-label} or \texttt{placeholder} often describe an element better than its visible text, so they are part of the input. \unsure{Confirm the serialization; the bounding box and node identifier would be removed from the text because position is encoded separately.}
-
-In the \textbf{vector variant}, a text embedding model maps $x_v$ to a single vector $t_v \in \mathbb{R}^{d_e}$. I use \texttt{nomic-embed-text-v1.5}, because it shares its embedding space with the image encoder described below, so the text and image vectors of a node are directly comparable. \unsure{Text embedding model inferred from the choice of image encoder; \texttt{embeddinggemma} was the alternative in the design notes. Multilinguality of the chosen model must be checked against the robustness goal.}
-
-In the \textbf{token variant}, the decoder's tokenizer splits $x_v$ into tokens $x_{v,1}, \dots, x_{v,K_v}$, and the decoder's own embedding table maps them to vectors in $\mathbb{R}^d$. No extra model is needed.
+The text $x_v$ of a node is its serialized form after pruning: the tag, the kept attributes and the text the node contains directly, for example \texttt{<a href="/cart" aria-label="Cart">Cart (2)</a>}. Attributes such as \texttt{aria-label} or \texttt{placeholder} often describe an element better than its visible text, so they are part of the input.
 
 \subsection{Image embedding}\label{sec:image-embedding}
-Text alone misses icons, product photos, colours and other visual cues. For each node I cut its bounding box out of the screenshot and embed the crop with \texttt{nomic-embed-vision-v1.5}, a vision transformer trained to produce embeddings in the same space as \texttt{nomic-embed-text-v1.5}. The result is a vector $i_v \in \mathbb{R}^{d_e}$ per node. % TODO cite: Nussbaum et al., Nomic Embed Vision (2024)
+Text alone misses icons, product photos, colours and other visual cues. For each node I cut its bounding box out of the screenshot and embed the crop with \texttt{nomic-embed-vision-v1.5}, a vision transformer trained to produce image embeddings. The result is a vector $i_v \in \mathbb{R}^{d_e}$ per node. % TODO cite: Nussbaum et al., Nomic Embed Vision (2024)
 
-Most crops are small: a button or an icon often covers only a few dozen pixels. The crops are therefore resized to the encoder's input resolution, which enlarges small elements, and a low resolution is enough. I fine-tune the image encoder on element crops from existing web navigation datasets so that it adapts from natural photographs to interface elements. \unsure{Datasets and objective for fine-tuning the image encoder, e.g.\ contrastive pairs of crop and element text from Mind2Web.}
+Most crops are small: a button or an icon often covers only a few dozen pixels. Low resolution is therefore enough to capture enough information and the crops are resized to the encoder's input resolution. The image encoder stays frozen.
 
-Not every node needs an image. The crop of a node that only contains text mostly shows the same text, so its image embedding would repeat the text embedding at a much higher cost. I therefore compute the image embedding only for nodes whose appearance carries information that the text does not:
-\begin{itemize}
-    \item nodes that are or directly contain an \texttt{img}, \texttt{video}, \texttt{canvas} or \texttt{audio} element,
-    \item nodes with a CSS background image, and
-    \item nodes with little text, shorter than $\ell_{\min}$ characters, such as icon buttons.
-\end{itemize}
-All other nodes are represented by their text alone. Since the image encoder is the most expensive part of node embedding, this rule saves most of its computation. \unsure{Value of $\ell_{\min}$; whether the attributes \texttt{alt} and \texttt{aria-label} count as text for this rule.}
+Not every node needs an image. The crop of a node that only contains text mostly shows the same text, so its image embedding would repeat the text embedding at a much higher cost. I therefore compute the image embedding only for media elements and for controls without text, such as icon buttons, whose appearance carries information that the text does not (Appendix~\ref{tab:image-nodes}).
+
+All other nodes are represented by their text alone. Since the image encoder is the most expensive part of node embedding, this rule saves most of its computation. In the training data, $X$\% of the nodes have an image crop. % TODO: share of nodes with a crop
+
+Images that are too large are split into multiple smaller crops, each fitting the encoder's input resolution.
 
 \subsection{Modality dropout}\label{sec:modality-dropout}
-As a consequence, the model receives nodes with text and image, nodes with text only, and in some cases nodes with an image and very little text. Inputs may also be missing for other reasons: a crop can be blank because an image has not loaded yet, and pages rebuilt from HTML (Section~\ref{sec:training-data}) have no crop for nodes without a recorded position. The model should act on whatever is available instead of depending on one modality.
+As a consequence, the model receives nodes with text and image, nodes with text only, and in some cases nodes with an image and very little text. Inputs may also be missing for other reasons: a crop can be blank because an image has not loaded yet, and pages rebuilt from HTML have no crop for nodes without a recorded position (Section~\ref{sec:datasets}). The model should act on whatever is available instead of depending on one modality.
 
-During training, I therefore drop the image embedding of a node with probability $p_{\text{img}}$ and its text with probability $p_{\text{txt}}$, independently for each node; a node never loses both. A dropped text is replaced by the node's tag alone, for example \texttt{<button>}, so the node keeps its type. The dropout is applied in every training stage that uses pages. In this design, robustness to the fidelity of the input means exactly this: the agent works with the modalities that are available for each element, rather than requiring all of them. \unsure{Values of $p_{\text{img}}$ and $p_{\text{txt}}$.}
+During training, I therefore drop the image embedding and the text of a node at random, with the probabilities given in Table~\ref{tab:params-embedding}, independently for each node; a node never loses both. A dropped text is replaced by the node's tag alone, for example \texttt{<button>}, so the node keeps its type. This design makes sure the agent works with the modalities that are available for each element, rather than requiring all of them.
 
 \subsection{Projector}\label{sec:projector}
-The embedding models produce vectors of size $d_e = 768$, while the decoder expects vectors of size $d$. A projector $P : \mathbb{R}^{d_e} \to \mathbb{R}^d$ maps one space to the other, in the same way as the projector that connects a vision encoder to a language model in LLaVA. % TODO cite: Liu et al., Visual Instruction Tuning (2023)
-\unsure{Projector design: a linear layer, a two-layer MLP, or a Q-Former that compresses patch embeddings into a fixed number of tokens.}
+The embedding image model produces vectors of size $d_e = 768$, while the LLM decoder expects tokens of size $d=3072$ in a completely different space. A projector $P : \mathbb{R}^{d_e} \to \mathbb{R}^d$ maps one space to the other, in the same way as the projector that connects a vision encoder to a language model in LLaVA. % TODO cite: Liu et al., Visual Instruction Tuning (2023)
+Projector is a simple 2 layer MLP with input layer dimension $768$ and $3072$ output layer dimension.
 
-In the vector variant the node embedding combines the projected text and image vectors,
-\[
-    h_v = P_t(t_v) + P_i(i_v),
-\]
-\unsure{sum of two projections, or one projection of their concatenation?} and in the token variant the projected image vector $P_i(i_v)$ is added as one extra token after the node's text tokens. For a node without an image embedding (Section~\ref{sec:image-embedding}), the image term is left out: $h_v = P_t(t_v)$ in the vector variant, and no image token is added in the token variant. \unsure{With concatenation, a missing image would be replaced by a zero vector or a learned ``no image'' vector.} The projector is the only newly initialised part of the input pipeline and is trained from scratch in the first training stage (Section~\ref{sec:training-alignment}).
 
 \subsection{Positional embedding}\label{sec:positional-embedding}
 A language model needs to know the order of its inputs. Most current decoders use \textit{rotary position embedding} (RoPE): before attention, each pair of dimensions of a query and a key vector is rotated by an angle proportional to the token's position, so the attention score between two tokens depends on their relative distance. % TODO cite: Su et al., RoFormer (2021)
 A web page, however, is two-dimensional. Two elements that are adjacent on screen, such as a label and its input field, may be far apart in the DOM, and the position in a one-dimensional sequence does not express this.
 
-I therefore replace the one-dimensional position with the element's position on screen. Positions are taken from the bounding box, normalised by the viewport size and scaled to a fixed grid. \unsure{Which point of the box (centre or top-left corner) and what grid resolution?}
+I therefore replace the one-dimensional position with the element's position on screen. Positions are taken from the bounding box, normalised by the viewport size and scaled to a fixed grid (Table~\ref{tab:params-embedding}).
 
-In the \textbf{vector variant}, the dimensions of each query and key are split into two halves; one half is rotated according to the $x$ coordinate and the other according to the $y$ coordinate (2D-RoPE). Aguvis uses the same scheme, inherited from Qwen2-VL, for image patches~\parencite{xu_aguvis_2024}.
+The rotated dimensions are split into three groups (Table~\ref{tab:params-embedding}), rotated by $x$, $y$ and the token index $k$ within the node (3D-RoPE). Tokens of one node thus share their screen position and keep their reading order. The extra image token of a node receives the node's $(x, y)$ and the index that follows the node's last text token.
+% TODO cite: Wang et al., Qwen2-VL (2024), arXiv:2409.12191 -- its M-RoPE rotates three groups of dimensions in the same way. The previous citation, 3D-RPE (ma20243drope), extends RoPE for long contexts and does not encode screen positions.
 
-In the \textbf{token variant}, the dimensions are split into three groups, rotated by $x$, $y$ and the token index $k$ within the node (3D-RoPE). Tokens of one node thus share their screen position and keep their reading order. The extra image token of a node receives the node's $(x, y)$ and the index $K_v + 1$. \unsure{Rotary encoding over three axes as in Qwen2-VL's M-RoPE; the 3D-RPE of \textcite{ma20243drope} solves a different problem (long context on a sphere), so it is probably not the right citation here.}
-
-The instruction and the memory tokens are ordinary text and have no screen position. For them all coordinates are set to the token's index in the sequence, which reduces 2D- and 3D-RoPE to the standard one-dimensional RoPE the decoder was pretrained with. \unsure{Adopted from Qwen2-VL's treatment of text tokens; confirm.} Because the pretrained decoder has never seen two- or three-dimensional positions, it must be adapted to them during training (Section~\ref{sec:training-alignment}).
+Only the element tree is encoded, the instruction, the memory and any other tokens are ordinary text and have no screen position. For them all three coordinates are equal and grow by one with each token, which reduces 3D-RoPE to the standard one-dimensional RoPE the decoder was pretrained with. As in Qwen2-VL, the page coordinates are shifted by the position that follows the read memory, and the tokens after the page continue from the largest page coordinate plus one. The positions of the outputs therefore do not depend on how many tokens the page has. Because the pretrained decoder has never seen three-dimensional positions, it must be adapted to them during training (Section~\ref{sec:training-alignment}).
 
 \section{Decoder Transformer}\label{sec:decoder}
-The core of the agent is a pretrained decoder-only language model. At step $t$ its input sequence is
-\[
-    \big[\, I \;\big|\; h_{v_1}, \dots, h_{v_N} \;\big|\; M^{\text{read}}_t \;\big|\; \text{outputs} \;\big|\; M^{\text{write}}_t \,\big],
-\]
-where $I$ is the tokenized instruction, $h_{v_1}, \dots, h_{v_N}$ are the embeddings of the nodes currently visible to the model (Section~\ref{sec:traversal}), $M^{\text{read}}_t$ and $M^{\text{write}}_t$ are memory tokens (Section~\ref{sec:memory}), and the outputs are the tokens generated by the output heads during the step. The page comes before the memory so that its encoding does not depend on the history and can be reused in the next step (Section~\ref{sec:reuse}). The pretrained weights stay frozen. Everything that adapts the model to web navigation, namely the projector, the low-rank adapters, the output heads, the memory and the act/escalate classifier, is small and trained separately.
+The core of the agent is a pretrained decoder-only language model, the base model. At each step, its input is one sequence of five parts, in this order:
+\begin{enumerate}
+    \item the instruction;
+    \item the read memory, which carries information from earlier steps (Section~\ref{sec:memory});
+    \item the nodes of the page that are currently shown to the model (Section~\ref{sec:traversal});
+    \item the outputs generated during the step (Section~\ref{sec:output-heads});
+    \item the write memory, which passes information on to the next step.
+\end{enumerate}
+The read memory comes before the page, so the page is read with knowledge of earlier steps. The price is that the keys and values of the page change at every step and cannot be reused in the next one (Section~\ref{sec:reuse}). The weights of the base model stay frozen. The parts that adapt it to web navigation, namely the projector, the low-rank adapters, the memory and the act/escalate classifier, are small and trained separately (Section~\ref{sec:training}).
 
 \subsection{Base Model}\label{sec:base-model}
-The base model determines the hidden size $d$, the tokenizer and most of the memory footprint. I require that it
+The base model sets the hidden size, the tokenizer and most of the memory footprint of the agent. It has to meet four requirements:
 \begin{itemize}
-    \item is a decoder-only transformer with rotary position embedding, so that the positional scheme of Section~\ref{sec:positional-embedding} can replace the original one;
-    \item has at most a few billion parameters, so that after quantization it fits into the memory of a consumer GPU or laptop;
-    \item was pretrained on multilingual data, in line with the robustness goal; and
-    \item has open weights and a licence that permits fine-tuning and redistribution.
+    \item at most a few billion parameters, so that after quantization it fits into the memory of a consumer GPU or laptop;
+    \item rotary position embedding in every attention layer, so that the screen positions of Section~\ref{sec:positional-embedding} can replace the original positions;
+    \item pretraining on many languages, in line with the robustness goal;
+    \item open weights and a licence that permits fine-tuning.
 \end{itemize}
-The candidates are Phi-4 Mini, Llama 3.2, Bonsai 2 (9B), Ouro (2.6B) and Nanbeige 4.2 (3B). Ouro is pretrained as a looped model, so it would not need the looping post-training of Section~\ref{sec:post-training-looping}. \unsure{Base model not yet chosen. Add a table comparing the candidates (parameters, context length, languages, licence) once verified against their model cards.}
+From the candidates Phi-4 Mini, Llama 3.2, Bonsai 2, Ouro and Nanbeige 4.2, I chose Phi-4 Mini. It is a decoder-only model with 3.8 billion parameters and a hidden size of 3072, supports more than 20 languages and is released under the MIT licence. Table~\ref{tab:base-models} compares the candidates. % TODO cite: Microsoft, Phi-4-Mini Technical Report (2025), arXiv:2503.01743 -- verify
 
-\subsection{Traversing hierarchical graph}\label{sec:traversal}
-Even after pruning, a page can contain hundreds of nodes, and most of them are irrelevant to a given instruction. Instead of reading the whole tree, the model reads it from coarse to fine.
+\subsection{Tree traversal}\label{sec:traversal}
+Even after pruning, a page can contain hundreds of nodes, and most of them are irrelevant to a given instruction. Instead of reading the whole tree at once, the model reads it from coarse to fine: it first sees the upper levels of the tree and then opens only the branches it needs.
 
-The tree is built from the parent of each node in the pruned page (Section~\ref{sec:tree-pruning}). Nodes without children are \textit{leaves}; every other node is an inner node whose subtree groups the elements below it. The root, the document itself, is neither shown to the model nor embedded. The first level below the root is shown by default.
+The tree is the pruned page (Section~\ref{sec:tree-pruning}). Its root, the document itself, is neither shown to the model nor embedded. A shown node whose children are hidden stands for its whole subtree; I call such a node \textit{collapsed}. A collapsed node is shown as its own serialized text followed by the first few tokens of the text in its subtree (Table~\ref{tab:params-data}). This preview tells the model what the node contains, even when the node has little text of its own, such as a form or a list.
 
-How many levels are shown at the start of a step depends on the complexity of the page: a page with few elements can be shown in full, while a page with many elements is shown only to a shallow depth. The number of levels is therefore a parameter that depends on the number of elements on the page. A node whose children are not shown stands for its whole subtree; I call such a node \textit{collapsed}. A collapsed node can be expanded, which adds its children to the input. A navigation menu or a footer that is irrelevant to the instruction then stays collapsed and costs one position instead of dozens.
+At the start of each step, the tree is shown level by level: the first level below the root, then the second, and so on, as long as the number of shown nodes stays within a fixed node budget (Table~\ref{tab:params-data}). The first level is always shown. A small page is thus shown in full, while a large page is shown only to a shallow depth. A node with a single child is always shown together with the child, so a chain of single children never costs an expansion.
 
-\begin{center}
-\fbox{\begin{minipage}{0.95\textwidth}
-\textbf{[Open: tree traversal is not yet fully designed.]} The following parts are to be decided:
-\begin{enumerate}
-    \item \textbf{Restructuring the tree.} The pruned tree follows the DOM, whose depth varies widely between pages. To reach the intended number of levels, the tree needs further processing, for example merging chains of single children or grouping siblings by screen region. The method is not decided.
-    \item \textbf{Number of levels.} The function that maps the number of elements on a page to the number of levels shown at the start.
-    \item \textbf{Triggering an expansion.} The current assumption is that the decoder requests an expansion through the selection head with the output \texttt{expand [j]}, after which the children of node $j$ are embedded and the step continues; the step ends when the model outputs a browser action. Other mechanisms are possible.
-    \item \textbf{Representing a collapsed node.} For example, only the node's own embedding, or its embedding combined with a summary of its subtree, such as the mean of the descendants' embeddings.
-    \item \textbf{Placing expanded children in the sequence.} Children appended after the outputs would follow the read memory and the invocation sequence of the selection adapter. They would then depend on the history, could not be reused in the next step, and would be changed by the activated adapter. Inserting them before the read memory avoids this but requires recomputing the memory and the outputs after every expansion.
-    \item \textbf{Limits.} The maximum number of expansions per step, and whether an expanded node stays in the sequence next to its children or is replaced by them.
-\end{enumerate}
-The training of the expansions (Section~\ref{sec:training-exploration}) depends on these decisions.
-\end{minipage}}
-\end{center}
+To look inside a collapsed node, the model outputs \texttt{expand [j]}, where \texttt{[j]} identifies the node (Section~\ref{sec:output-heads}). The children of the node are embedded and added to the input, and the step continues. The step ends when the model outputs a browser action. The expanded node stays in the input next to its children. The number of expansions per step is limited; once the limit is reached, the output constraint (Section~\ref{sec:output-heads}) no longer allows \texttt{expand}. A navigation menu or a footer that is irrelevant to the instruction thus stays collapsed and costs a few positions instead of dozens.
+
+The children are inserted after the nodes already shown and before the outputs, and they are encoded with the shared adapter only, like the rest of the page (Section~\ref{sec:lora}). The stored keys and values of everything before the children remain valid. Only the outputs generated so far have to be computed again, which is cheap because they are short. Section~\ref{sec:training-traversal} describes how the model learns which nodes to expand.
 
 \subsection{Task-specific weights}\label{sec:task-weights}
-The agent has to solve several tasks on the same page: select an action, describe the page and decide whether to escalate. Rather than running a separate model for each task, I encode the page once and attach small task-specific components to the shared model: low-rank adapters, which change the behaviour of the transformer layers, and output heads, which turn the final hidden states into an output.
+The agent solves several tasks on the same page: it selects an action, describes the page and decides whether to escalate. Instead of running a separate model for each task, I encode the page once and attach small task-specific low-rank adapters to the shared base model. All tasks use the output layer of the base model (Section~\ref{sec:output-heads}).
 
-\subsubsection{Low rank adapters}\label{sec:lora}
-A low-rank adapter (LoRA) adds a trainable update to a frozen weight matrix $W \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$:
-\[
-    W' = W + \frac{\alpha}{r} B A, \qquad B \in \mathbb{R}^{d_{\text{out}} \times r},\; A \in \mathbb{R}^{r \times d_{\text{in}}},
-\]
-with rank $r \ll \min(d_{\text{in}}, d_{\text{out}})$ and a scaling constant $\alpha$. Only $A$ and $B$ are trained, which reduces the number of trained parameters by orders of magnitude. Adapters for different tasks can be stored separately and switched at run time without loading another model. % TODO cite: Hu et al., LoRA (2022)
+\subsubsection{Low-rank adapters}\label{sec:lora}
+A low-rank adapter (LoRA) adds a small trainable update to a frozen weight matrix. The update is the product of two narrow matrices, so it has orders of magnitude fewer parameters than the matrix it changes. Adapters for different tasks can be stored separately and switched at run time without loading another model. % TODO cite: Hu et al., LoRA (2022)
 
-I train three sets of adapters:
+I train four adapters:
 \begin{itemize}
-    \item The \textit{shared adapter} is active for every token. It adapts the frozen model to everything that is common to all tasks: reading screen positions, running in a loop (Section~\ref{sec:looping}) and representing web pages.
-    \item The \textit{selection adapters} are used for choosing the action and its target and also feed the act/escalate classifier.
-    \item The \textit{description adapters} are used for generating text about the page.
+    \item The \textit{shared adapter} is active for every token. It adapts the base model to what all tasks have in common: reading screen positions and representing web pages.
+    \item The \textit{selection adapter} is used to choose the action and its target. Its output also feeds the act/escalate classifier.
+    \item The \textit{description adapter} is used to generate text about the page.
+    \item The \textit{memory adapter} is applied only to the memory tokens (Section~\ref{sec:memory}).
 \end{itemize}
-\unsure{Rank, $\alpha$ and target matrices (e.g.\ attention query and value projections) not yet decided for each set.}
+Table~\ref{tab:params-decoder} lists their ranks and the weight matrices they change.
 
-An ordinary adapter, such as the shared adapter, changes the computation for every token, including the page. If the task adapters were ordinary adapters, each task would produce different keys and values for the same page, and the page would have to be encoded once per task. I therefore use \textit{activated} low-rank adapters (aLoRA). An activated adapter is switched on only after a short invocation sequence of tokens and changes only the tokens that follow it. % TODO cite: Greenewald et al., Activated LoRA (IBM, 2025), arXiv:2504.12397 -- verify
-The page is encoded once with the shared adapter only, and its keys and values are stored. Each task then appends its invocation sequence and generates its output with its own adapter, reading the stored page. The page is thus encoded once per step regardless of how many tasks read it.
+An ordinary adapter, such as the shared adapter, changes the computation for every token, including the page. If the task adapters were ordinary adapters, each task would produce different keys and values for the same page, and the page would have to be encoded once per task. I therefore use \textit{activated} low-rank adapters (aLoRA). An activated adapter is switched on by a short invocation sequence of tokens and changes only the tokens that follow it. % TODO cite: Greenewald et al., Activated LoRA (IBM, 2025), arXiv:2504.12397 -- verify
+The page is encoded once with the shared adapter only, and its keys and values are stored. Each task then appends its invocation sequence and generates its output with its own adapter, reading the stored page. The page is thus encoded once per step, however many tasks read it.
 
-The price is that the task adapters cannot change how the page itself is represented; they can only change how it is read. The authors of aLoRA name this limitation and note that activated adapters may therefore need a higher rank than ordinary ones. In this design the limitation is reduced in two ways. First, the shared adapter is trained with the losses of all tasks (Section~\ref{sec:training-lora}), so the page representation is adapted to web navigation, only not to each task separately. Second, the output tokens pass through all $R$ loops, and in every loop they read the page again (Section~\ref{sec:looping}).
+The price is that the task adapters cannot change how the page itself is represented; they can only change how it is read. The authors of aLoRA name this limitation and note that activated adapters may therefore need a higher rank than ordinary ones. The shared adapter softens the limitation: it is trained with the losses of all tasks (Section~\ref{sec:training-lora}), so the page representation is adapted to web navigation, though not to each task separately.
 
-\subsubsection{Output heads}\label{sec:output-heads}
-All output heads share the vocabulary of the base model, so they produce ordinary tokens. Each head is a separate output layer that maps the last hidden state to a distribution over this vocabulary. \unsure{Each head initialised as a copy of the base model's output layer?}
+\subsubsection{Output format}\label{sec:output-heads}
+All tasks generate ordinary tokens with the output layer of the base model, which stays frozen. The task adapters change the hidden states that this layer reads, so the tasks need no output layers of their own. A separate output layer per task would be costly: in Phi-4 Mini it has about 615 million parameters (200,064 tokens times a hidden size of 3072), about a sixth of the model.
 
-The \textbf{selection head} produces the action as text in a fixed format, for example \texttt{click [14]}, \texttt{type [7] "usb-c cable"}, \texttt{scroll [1] down}, \texttt{press\_key Enter}, \texttt{finish} or \texttt{expand [3]}, where \texttt{[14]} is a single token that identifies a node. The head is \textit{bound}: a regular expression describes all valid outputs, and at each decoding step every token that cannot continue a valid output is masked out. Among the remaining tokens the most probable one is chosen. In particular, the head can only name nodes that exist in the current input, so it cannot refer to an element that is not on the page.
+The \textbf{selection adapter} writes the action as text in a fixed format, for example \texttt{click [14]}, \texttt{type [7] "usb-c cable"}, \texttt{press\_key Enter}, \texttt{finish} or \texttt{expand [3]}, where \texttt{[14]} is a single token that identifies a node. Its output is constrained: a regular expression describes all valid outputs, and at each decoding iteration every token that cannot continue a valid output is masked out. Among the remaining tokens, the most probable one is chosen. In particular, the model can name only nodes that are in the current input, so it cannot refer to an element that is not on the page.
 
-To name a node, the model has to know which identifier belongs to which node. Writing the identifier as a number token before each node would cost one extra position per node and could take several tokens per number. Instead, I reserve $K$ identifier vectors $u_1, \dots, u_K \in \mathbb{R}^d$. Each node on the page is assigned an identifier $j$, and $u_j$ is added to the node's input: to the node vector in the vector variant, and to every token of the node in the token variant. The vocabulary is extended by $K$ identifier tokens \texttt{[1]}, \dots, \texttt{[K]}, whose input and output embeddings are the same vectors $u_j$. A node therefore still takes a single position in the vector variant, and naming it takes a single output token. The idea resembles the numbered marks that Set-of-Mark methods draw on screenshots~\parencite{he_webvoyager_2024}, but the marks are added to the embeddings instead of the image.
+To name a node, the model has to know which identifier belongs to which node. Writing the identifier as a number before each node would cost extra positions, often several tokens per number. Instead, I reserve a fixed number of learned identifier vectors (Table~\ref{tab:params-decoder}). Each node on the page is assigned one of them, which is added to every token of the node. The vocabulary is extended by one token per identifier, \texttt{[1]}, \texttt{[2]} and so on, whose input and output embeddings are the identifier vectors themselves. Naming a node thus takes a single output token. The idea resembles the numbered marks that Set-of-Mark methods draw on screenshots~\parencite{he_webvoyager_2024}, but the marks are added to the embeddings instead of the image.
 
-Identifiers are assigned to nodes at random on every page during training. Otherwise the model could learn that an identifier carries meaning, for example that \texttt{[1]} is usually the search field. The identifier vectors are trained in the first training stage (Section~\ref{sec:training-alignment}). The number of identifiers $K$ limits how many nodes can be in the input at once. \unsure{Value of $K$.}
+During training, identifiers are assigned to nodes at random on every page. Otherwise the model could learn that an identifier carries meaning, for example that \texttt{[1]} is usually the search field. The identifier vectors are trained in the first training stage (Section~\ref{sec:training-alignment}). The number of identifiers limits how many nodes can be in the input at once.
 
-The \textbf{description head} generates free text about the page or about a single element, for example to answer a question about the page content or to summarise it. Because it reads the same encoded page as the selection head, such answers do not require encoding the page again.
-
-\subsection{Looping behaviour}\label{sec:looping}
-A looped transformer passes the hidden states through the same layers several times, which increases the depth of computation without adding parameters. % TODO cite: Dehghani et al., Universal Transformers (2019); Ouro paper
-I do not loop the whole model. The output of the last layer is shaped for the output head and differs from what the first layer expects, so feeding it back would be a large shift. Following \textit{retrofitted recurrence}, I split the layers into a \textit{prelude} $f_{\text{pre}}$, a looped \textit{block} $f_{\text{loop}}$ and a \textit{coda} $f_{\text{coda}}$, and loop only the middle block, whose inputs and outputs look alike: % TODO cite: McLeish et al., Teaching Pretrained Language Models to Think Deeper with Retrofitted Recurrence (NeurIPS 2025), arXiv:2511.07384
-\[
-    z^{(0)} = f_{\text{pre}}(x), \qquad z^{(r)} = f_{\text{loop}}\big(z^{(r-1)}\big), \; r = 1, \dots, R, \qquad y = f_{\text{coda}}\big(z^{(R)}\big),
-\]
-where $x$ is the embedded input sequence and $y$ the output passed to the heads. I use a fixed number of loops, $R = 2$, with no adaptive halting. A model that was not pretrained with loops must learn to accept the block's output as its input (Section~\ref{sec:post-training-looping}). This is done by the shared adapter, which is active in every loop. \unsure{Which layers form the prelude, block and coda.}
-
-Every loop computes its own keys and values for each token at each layer of the block. In loop $r$, a token attends to the keys and values that the earlier tokens produced in the same loop $r$. The key--value cache therefore keeps a separate entry for every loop: for a sequence of $n$ tokens it stores
-\[
-    2 \cdot \big(L_{\text{pre}} + R \cdot L_{\text{loop}} + L_{\text{coda}}\big) \cdot n \cdot d_{kv}
-\]
-numbers, where $L_{\text{pre}}$, $L_{\text{loop}}$ and $L_{\text{coda}}$ are the numbers of layers in the prelude, block and coda, and $d_{kv}$ the size of keys and values in one layer. With $R = 2$, only the block's part of the cache doubles. In exchange, the stored page is complete in every loop: a task that reads the page in loop $r$ finds the page's own loop-$r$ keys and values, and nothing has to be recomputed.
-
-\unsure{Parts of the cache could be shared across loops to save memory. The authors of Ouro reportedly keep only the last loop's cache for generated tokens at almost no loss, while sharing it for the prompt costs more than ten points on GSM8K, and independent replications disagree. Sharing could be considered for the short generated outputs, but not for the page.} % TODO cite: Ouro paper; arXiv:2610.41825 (KV-cache error in looped LMs); Mixture-of-Recursions arXiv:2507.10524 (recursive KV sharing)
-
-\begin{center}
-\fbox{\begin{minipage}{0.95\textwidth}
-\textbf{[Note: possible alternatives to looping.]} Training a looped model may need a large amount of data. The following options also give the model more reasoning on difficult steps, with less data or less computation at inference:
-\begin{enumerate}
-    \item \textbf{Rationale as a training-only target.} During training, the model learns two outputs from the same encoded page: the action, and a short rationale written by a larger model. At inference only the action is generated, so the rationale costs nothing. The description head could learn the rationale while the selection head learns the action. Distilling Step-by-Step reports that a 770M model trained this way outperformed few-shot PaLM 540B with 80\% of the data. % TODO cite: Hsieh et al., Distilling Step-by-Step (Findings of ACL 2023), arXiv:2305.02301
-    \item \textbf{Chain of Draft.} When an explicit rationale is needed, the model writes only a few words per reasoning step. The authors report accuracy equal to or better than full chain-of-thought with as little as 7.6\% of its tokens, but a later study reports a sharp drop in accuracy on harder problems. It fits best as the compact format of a rationale generated only on uncertain steps. % TODO cite: Xu et al., Chain of Draft (2025), arXiv:2502.18600; arXiv:2604.21764 (drop on harder problems)
-    \item \textbf{Hidden chain of thought.} The model reasons in hidden states instead of text, so no reasoning tokens are written. Coconut feeds the last hidden state back as the next input, but needs a multi-stage curriculum built from chain-of-thought data. CODI trains in a single stage: one model, acting as teacher with an explicit chain of thought and as student with continuous thoughts, is aligned at the hidden state of the answer token. It reports matching explicit chain-of-thought on GSM8K at GPT-2 scale with 3.1 times fewer reasoning positions. Results of implicit reasoning on harder tasks are mixed. % TODO cite: Hao et al., Coconut (2024), arXiv:2412.06769; Shen et al., CODI (2025), arXiv:2502.21074; Deng et al., implicit CoT (2024), arXiv:2405.14838
-\end{enumerate}
-All three need rationales for the training steps, which can be generated by a larger model for the existing datasets without human annotation.
-\end{minipage}}
-\end{center}
+The \textbf{description adapter} generates free text about the page or about a single element, for example to answer a question about the page or to summarise it. Because it reads the same encoded page as the selection adapter, such answers do not require encoding the page again.
 
 \subsection{Step-level memory}\label{sec:memory}
 Web tasks take several steps, and the agent must remember what it has already done, for example that it has already searched for a product. I keep this history in memory tokens, following the Recurrent Memory Transformer (RMT). % TODO cite: Bulatov et al., Recurrent Memory Transformer (NeurIPS 2022), arXiv:2207.06881
-Two groups of $m$ memory vectors are placed in the sequence. The read memory $M^{\text{read}}_t$ carries information from earlier steps. The write memory $M^{\text{write}}_t$ closes the sequence and can attend to everything in the current step, including the read memory, the page and the generated outputs. Both are processed with all adapters active, the shared and both task adapters, because the memory serves every task. Its hidden states after the last loop $R$ become the read memory of the next step:
-\[
-    M^{\text{read}}_{t+1} = z^{(R)}\big|_{\text{write positions}},
-\]
-where $z^{(R)}$ is the output of the last loop for the input sequence of step $t$. The last loop is used because its states have passed through the whole computation. At the first step, $M^{\text{read}}_1$ is a learned initial memory. The memory tokens are part of the ordinary input and output sequence, so no change to the transformer architecture is needed. Compared with putting all previous pages or actions into the context, the memory has a constant size, so the cost of a step does not grow with the length of the task. \unsure{Number of memory tokens $m$ not decided.}
 
-This placement differs from RMT, where the read memory comes first so that every token of the segment can use it. Here the page is encoded before the memory and therefore without any knowledge of the earlier steps. Only the tokens after the read memory, that is the outputs and the write memory, combine the page with the history.
+The input sequence contains two groups of memory tokens. The read memory carries information from earlier steps. The write memory closes the sequence and attends to everything in the current step, including the read memory, the page and the generated outputs. It follows the selection output, and the instruction contains the replies of the user (Section~\ref{sec:problem}), so the memory records both the actions of the agent and the decisions of the user. Both are processed with the shared adapter and the memory adapter (Section~\ref{sec:lora}). The memory thus serves every task without changing how the task adapters solve them. The final hidden states of the write memory become the read memory of the next step. At the first step, the read memory is a learned initial memory. The memory tokens are ordinary positions in the input sequence, so the transformer architecture does not change. Unlike putting all previous pages or actions into the context, the memory has a fixed size (Table~\ref{tab:params-decoder}), so the cost of a step does not grow with the length of the task.
 
-\unsure{This can be troublesome. The page encoding is the same whatever happened before, and together with the activated adapters (Section~\ref{sec:lora}) it is also the same for every task. All history-dependent and task-specific reasoning then falls on the few tokens after the page. It may fail where reading the page itself needs the history, for example to tell apart two identical buttons, to recognise a field the agent filled in itself, or to notice that the agent is repeating the same action. The size of this effect should be measured by comparing against the same model with the read memory placed before the page, which cannot reuse the page encoding.}
+As in RMT, the read memory precedes the rest of the step, so every token of the page and of the outputs can use it. Reading the page itself often needs the history, for example to tell apart two identical buttons, to recognise a field the agent filled in itself, or to notice that the agent repeats the same action.
 
 \subsection{Act/escalate classifier}\label{sec:act-escalate}
-A personal assistant should not act when it is unsure, or when an action has consequences the user has not approved, such as a payment. Before an action is executed, the act/escalate classifier estimates whether the agent should act or return control to the user. It is a simple classifier that reads the keys and values of the last loop $R$ computed for the current step, both those of the shared page encoding and those of the selection head's output, and outputs a probability $p_{\text{esc}} \in [0, 1]$. If $p_{\text{esc}}$ exceeds a threshold $\theta$, the agent does not execute the action and escalates to the user. \unsure{Exact classifier (e.g.\ logistic regression on mean-pooled keys and values of the last layer of the last loop), threshold $\theta$, and what happens after escalation are not decided.}
+A personal assistant should not act when it is unsure, or when an action has consequences the user has not approved, such as a payment. Before an action is executed, the act/escalate classifier decides whether the agent should act or return control to the user. It is a simple classifier that reads the keys and values computed in the current step, both those of the page and those of the selection output, and estimates the probability that the agent should escalate. If the probability exceeds a threshold, the agent does not execute the action and escalates to the user as described in Section~\ref{sec:problem}. Table~\ref{tab:params-decoder} lists the classifier and the threshold.
 
-Because the classifier is separate from the selection head, it can be trained, tested and replaced on its own, and its decision does not depend on how the selection head samples tokens.
+Because the classifier is separate from the selection adapter, it can be trained, tested and replaced on its own, and its decision does not depend on how the selection output is decoded.
 
 \section{Training}\label{sec:training}
-The weights of the base model stay frozen throughout. Training proceeds in stages, each of which adds or trains one group of components; the stages are described below in order. The selection path is first trained by imitation learning on recorded human demonstrations and then refined with reinforcement learning, in which the agent acts on its own and is rewarded for correct actions.
+The weights of the base model stay frozen throughout training. Training proceeds in five stages, each of which trains one group of components:
+\begin{enumerate}
+    \item alignment of node embeddings with the base model (Section~\ref{sec:training-alignment});
+    \item task adapters (Section~\ref{sec:training-lora});
+    \item tree traversal (Section~\ref{sec:training-traversal});
+    \item step-level memory (Section~\ref{sec:training-memory});
+    \item act/escalate classifier (Section~\ref{sec:training-escalate}).
+\end{enumerate}
+The model first learns from recorded human demonstrations. The tree traversal is then refined with reinforcement learning, in which the agent acts on its own and is rewarded for correct actions. Table~\ref{tab:params-training} lists the training parameters.
 
-\subsection{Training data}\label{sec:training-data}
-I train on three datasets of recorded web tasks: Mind2Web~\parencite{deng_mind2web_2023}, WebChain and WebLINX. Each sample is a step of a task: an instruction, the page as it looked before the step, and the action a human took, including its target element. All three datasets contain multi-step tasks, which the memory needs (Section~\ref{sec:training-memory}). % TODO cite: WebChain; Lù et al., WebLINX (2024)
+\subsection{Aligning node embeddings with the base model}\label{sec:training-alignment}
+The first stage connects the new inputs to the frozen base model. The base model has never seen projected image embeddings (Section~\ref{sec:projector}) or screen positions (Section~\ref{sec:positional-embedding}), so without this stage it cannot read the page. The stage trains the projector, the identifier vectors (Section~\ref{sec:output-heads}) and the shared adapter (Section~\ref{sec:lora}). The shared adapter must at least change the query and key projections of the attention layers, which is where the rotary embedding acts. The base model and the image encoder stay frozen.
 
-Mind2Web and WebChain provide DOM snapshots and screenshots, so they pass through the same parser and pruning rules as live pages (Sections~\ref{sec:website-data} and~\ref{sec:tree-pruning}). WebLINX provides HTML and screenshots but no DOM snapshot. For WebLINX I rebuild the tree from the HTML and use every signal that is available, even though some are missing:
+The stage needs pages but no recorded actions, so every pruned page from the datasets can be used. I use two objectives whose answers are generated automatically from the pruned trees:
 \begin{itemize}
-    \item \textbf{Structure, tags, attributes and text} come from the HTML itself, so the rules that only depend on them (stripping tags, unwrapping structural elements, collapsing and compacting wrappers, removing empty elements and keeping informative attributes) run unchanged.
-    \item \textbf{Bounding boxes} are taken from the element positions recorded in the dataset. \unsure{Verify which elements of WebLINX have recorded positions.} A node without a recorded box receives the smallest box that encloses the boxes of its descendants; if none of them has a box, the node has no position and no image crop, and only its text is embedded. Modality dropout (Section~\ref{sec:modality-dropout}) prepares the model for such nodes.
-    \item \textbf{Visibility} is decided by the \texttt{hidden} and \texttt{aria-hidden} attributes and by inline \texttt{style} attributes such as \texttt{display: none}. Styles set in stylesheets are lost, so some hidden elements remain in the tree.
-    \item \textbf{Interactivity} is decided by the tag and the ARIA role only. Computed \texttt{cursor} values and click listeners are not recorded, so elements made clickable by scripts, such as a \texttt{div} with a click handler, are not marked as interactive.
+    \item \textbf{Node text from its image.} The base model receives the image embedding of a single node and generates the node's serialized text. This teaches the projector to produce vectors that the base model reads correctly, like the first training stage of LLaVA, which trains only the projector on image captions.
+    \item \textbf{Spatial questions.} The base model receives a whole page and answers questions about its layout by naming a node, for example \textit{``Which element is directly below [12]?''} or \textit{``Which element contains the text `Sign in'?''}. The answers follow from the bounding boxes, so no human annotation is needed. This teaches the base model to use screen positions.
 \end{itemize}
-WebLINX trees are therefore noisier than trees from live pages. In particular, a target element that is clickable only through a script may be removed by pruning; such steps are counted as pruning errors like any other (see below). \unsure{Not implemented yet: the parser currently expects a DOM snapshot.} The datasets were recorded with other browsers and viewport sizes than those in Table~\ref{tab:browser-config}, so their bounding boxes are normalised by their own viewport size.
+Both objectives use cross-entropy on the generated tokens and are mixed in the ratio given in Table~\ref{tab:params-training}. Table~\ref{tab:spatial-questions} lists the question templates. A question is used only if exactly one node answers it, and only on pages with recorded positions, which excludes WebChain.
 
-The ground-truth target element of each step is mapped to a node of the pruned tree. Steps whose target was removed by pruning cannot be learned and are reported as a pruning error. \unsure{Planned handling: drop such steps from training, report their share.} The evaluation splits are held out from all training stages.
+\subsection{Task adapters}\label{sec:training-lora}
+The selection adapter is trained with cross-entropy on the recorded actions, written in the action format of Section~\ref{sec:output-heads}. The mask that constrains the output at inference is applied during training as well, so the model does not spend probability on invalid outputs.
 
-\subsection{Aligning node embeddings with the decoder}\label{sec:training-alignment}
-The first stage connects the new inputs to the frozen decoder. The decoder has never seen projected embedding vectors (Section~\ref{sec:projector}) or two- and three-dimensional positions (Section~\ref{sec:positional-embedding}), so without this stage it cannot read the page at all. The stage trains the projector, the node identifier vectors (Section~\ref{sec:output-heads}) and the shared adapter (Section~\ref{sec:lora}). The shared adapter must at least cover the query and key projections of the attention layers, which is where the rotary embedding acts. The base model and the embedding models stay frozen.
+The description adapter is trained on pairs of a page or element and a text that describes it. For Mind2Web training pages, the texts are the observations written by Aguvis. For the other pages and for single elements, they are generated by a larger language model (Table~\ref{tab:params-training}).
 
-The stage needs pages but no recorded actions, so every pruned page from the training datasets can be used. I propose two objectives whose labels are generated automatically from the pruned trees:
-\begin{itemize}
-    \item \textbf{Node reconstruction.} The decoder receives the embedding of a single node and generates the node's serialized text. This teaches the projector to map embeddings to vectors that the decoder interprets correctly, in the same way as the first training stage of LLaVA, which trains only the projector on image captions. In the token variant the text is already in the input, so only the image token is trained this way, by generating the node text from the image token alone.
-    \item \textbf{Spatial questions.} The decoder receives a whole page and answers questions about the layout, for example \textit{``Which element is directly below [12]?''} or \textit{``Which element contains the text `Sign in'?''}, by naming a node. The answers follow from the bounding boxes, so no human annotation is needed. This teaches the decoder to use the screen positions.
-\end{itemize}
-Both objectives use cross-entropy on the generated tokens. \unsure{Objectives, their mixing ratio and the question templates are proposals and not yet decided.}
+The shared adapter stays trainable in this stage and receives the losses of both tasks, mixed in every batch (Table~\ref{tab:params-training}). It thus learns a page representation that serves all tasks rather than one of them.
 
-\subsection{Post-training graph exploration}\label{sec:training-exploration}
-This stage teaches the model to expand the right parts of the tree (Section~\ref{sec:traversal}).
+\subsection{Tree traversal}\label{sec:training-traversal}
+This stage teaches the model which nodes to expand (Section~\ref{sec:traversal}). The model first learns from recorded steps and is then refined with reinforcement learning.
 
-\textbf{Offline}, the expansions are supervised by an \textit{oracle path}. For a step whose target is node $v^*$, let $w_1, \dots, w_k$ be the collapsed ancestors of $v^*$ in the initial input, ordered from the root. The target output of the step is the sequence
-\[
-    \texttt{expand}\,[w_1],\; \dots,\; \texttt{expand}\,[w_k],\; a^*,
-\]
-where $a^*$ is the recorded action. The model is trained with cross-entropy on each output, using teacher forcing: after each expansion, the input is extended with the true children, regardless of what the model predicted.
+On recorded steps, the expansions are supervised by an \textit{oracle path}: the expansions of all collapsed ancestors of the target node, from the root down, followed by the recorded action. The model is trained with cross-entropy on each output of the path. After each expansion, the input is extended with the children of the correct node, whatever the model predicted.
 
-\textbf{With reinforcement learning}, the agent expands nodes on its own. A step receives the reward
-\[
-    r = \mathbb{1}[\hat a = a^*] - \lambda\, n_{\text{extra}},
-\]
-where $\hat a$ is the predicted action, $n_{\text{extra}}$ the number of expansions beyond those on the oracle path and $\lambda > 0$ a penalty weight. The reward favours finding the target with as few expansions as possible. \unsure{RL algorithm (e.g.\ PPO or GRPO), the value of $\lambda$, and whether RL runs on replayed dataset pages or in a live browser. In a live browser the oracle path is unknown, so the penalty would apply to every expansion.}
+With reinforcement learning, the agent expands nodes on its own. It is rewarded when its action matches the recorded one and penalized for every expansion beyond the oracle path (Table~\ref{tab:params-training}). The reward thus favours finding the target with as few expansions as possible. Reinforcement learning also runs on recorded steps. Expansions do not change the page, so a recorded step contains every node the agent can expand, as well as the recorded action and the oracle path that the reward needs.
 
-\subsection{Post-training looping behaviour}\label{sec:post-training-looping}
-If the base model was not pretrained with loops, the block must learn to accept its own output as input. In this stage, the shared adapter is trained further on general multilingual text with two losses: next-token prediction, and the KL divergence between the outputs of the looped model and of the same model without loops. Because the base weights are frozen, the unlooped model is available as a teacher at no cost, and the KL loss keeps the looped model at least as good as the original. The number of loops follows a curriculum: training starts with $R = 1$, which is the original model, and the share of samples with $R = 2$ grows over training, as in retrofitted recurrence. The stage succeeds if the looped model is better than the unlooped one on held-out text and on step accuracy; otherwise the loop does not pay for its cost.
+\subsection{Step-level memory}\label{sec:training-memory}
+A single step teaches the memory nothing, because there is nothing to remember. In this stage the model processes whole tasks step by step, and the write memory of each step becomes the read memory of the next (Section~\ref{sec:memory}). The next page is always the recorded one, whatever action the model predicted. The loss is the sum of the action losses over all steps. As in RMT, gradients flow back through the memory across steps, but only over the last few steps (Table~\ref{tab:params-training}).
 
-This stage is skipped if the base model is natively looped, such as Ouro; the shared adapter is then still needed for positions and page representation. \unsure{Amount of text: the published conversions of pretrained models into looped ones used billions of tokens while training more than one adapter, so the amount needed here is not known.}
+Following later work on RMT, the number of steps in a training sample grows over training in phases. Within each phase, the number of steps of each sample is drawn at random up to the phase's maximum. % TODO cite: Bulatov et al., Scaling Transformer to 1M tokens and beyond with RMT (2023); Kuratov et al., BABILong (2024)
 
-\subsection{Fine-tuning task-specific output heads}\label{sec:training-heads}
-The selection head is trained with cross-entropy on the recorded actions written in the action format of Section~\ref{sec:output-heads}. The same mask as at inference is applied during training, so the model never spends probability on invalid outputs. \unsure{Is the mask applied during training, or only at inference?}
+The stage trains the memory adapter and the initial memory; all other components are frozen. Because the page is read after the memory, gradients across steps pass through the page tokens as well, so every step of backpropagation through memory costs a full backward pass over the page. Limiting it to the last few steps keeps training affordable.
 
-The description head is trained on pairs of a page or element and a text describing it. \unsure{Source of description data, e.g.\ element captions from datasets such as Aria-UI, or descriptions generated by a larger model.}
+Many steps can be solved from the instruction and the current page alone, so the model may learn to ignore the memory. To check this, I replace the memory by its initial value at evaluation; if accuracy does not drop, the memory is unused.
 
-\subsection{Fine-tuning task-specific low rank adapters}\label{sec:training-lora}
-The selection and description adapters are trained with the same losses as their heads. \unsure{Are adapters and heads trained jointly, or are the heads trained first with the adapters frozen? The order of the subsections suggests the latter.}
-
-The shared adapter stays trainable in this stage and receives the losses of both tasks, mixed in every batch. It thus learns a page representation that serves all tasks rather than one of them. \unsure{Mixing ratio of the task losses.}
-
-\subsection{Step-level memory post-training on multistep data}\label{sec:training-memory}
-Single steps do not teach the memory anything, because there is nothing to remember. In this stage the model processes whole tasks step by step, and the write memory of each step is passed to the next as its read memory (Section~\ref{sec:memory}). The next page is always the recorded one, regardless of the predicted action (teacher forcing). The loss is the sum of the action losses over all steps, and gradients flow back through the memory across steps, as in RMT, over at most the last $k$ steps.
-
-Following the follow-up work on RMT, the task length grows over training in stages, and within a stage that allows up to $n$ steps the length of each sample is drawn at random from 1 to $n$. % TODO cite: Bulatov et al., Scaling Transformer to 1M tokens and beyond with RMT (2023); Kuratov et al., BABILong (2024)
-
-The shared adapter is frozen in this stage. The page comes before the memory, so its encoding does not depend on the memory and can be computed once for every page in the dataset. Backpropagation through the steps then passes only through the memory and output tokens, which keeps training across many steps affordable.
-
-Many steps can be solved from the instruction and the current page alone, so the model may learn to ignore the memory. To check this, the memory is replaced by its initial value at evaluation; if accuracy does not drop, the memory is unused.
-
-\subsection{Act/escalate classifier training}\label{sec:training-escalate}
-The classifier learns to recognise \textit{risky actions}: actions that the agent should not take without the user's approval. I label as risky the steps in the training data that confirm a payment, log in or enter credentials, submit personal data, or perform an action that cannot be undone, such as deleting an account or sending a message. All other steps are labelled as safe. The classifier is trained with binary cross-entropy on these labels while the rest of the model is frozen. Risky steps are rare, so they are weighted up in the loss. \unsure{How the labels are produced (manual annotation, keyword rules or labelling by a larger model) and how the threshold $\theta$ is chosen, e.g.\ to reach a target recall on a validation set.}
-
-Table~\ref{tab:params-training} lists the training parameters.
+\subsection{Act/escalate classifier}\label{sec:training-escalate}
+The classifier learns to recognise \textit{risky actions}: actions that the agent should not take without the user's approval. I label as risky the steps in the datasets that confirm a payment, log in or enter credentials, submit personal data, or cannot be undone, such as deleting an account or sending a message. All other steps are labelled as safe. Each step is labelled by keyword rules on the action type and the target text, and by a larger language model (Table~\ref{tab:params-training}); a step is risky if either of them marks it as risky. Of $X$ labels checked by hand, $Y$\% are correct. % TODO: size of the checked sample and share of correct labels
+The classifier is trained with binary cross-entropy on these labels while the rest of the model is frozen. Risky steps are rare ($X$\% of all steps), so they get a higher weight in the loss. % TODO: share of risky steps
+The threshold is chosen on validation steps (Table~\ref{tab:params-decoder}).
 
 \section{Optimizations}\label{sec:optimizations}
 The optimizations in this section serve the goals of accessibility and selectivity: the agent should run on a consumer device and spend as little computation per step as possible.
 
-\subsection{Reusing already encoded nodes}\label{sec:reuse}
-Consecutive steps of a task often show almost the same page. Typing into a search field, for example, changes the field but leaves the rest of the page as it was. Embedding every node again at every step would repeat most of the work.
+\subsection{Reusing encoded nodes}\label{sec:reuse}
+Consecutive steps of a task often show almost the same page. Typing into a search field, for example, changes the field but leaves the rest of the page as it was. Encoding every node again at every step would repeat most of the work.
 
-After each action I therefore compare the new pruned tree with the previous one. Nodes are matched by their DOM identity, which the browser keeps stable while the page is not reloaded. \unsure{The DOM snapshot provides a stable \texttt{backendNodeId} for each node; the current parser does not use it yet.} A matched node is \textit{unchanged} if its serialized text, its bounding box and the pixels of its crop are all the same as in the previous step. Unchanged nodes reuse their text embedding, image embedding and projection from the previous step; only changed and new nodes pass through the embedding models (Section~\ref{sec:node-embedding}).
+After each action, I therefore compare the new pruned tree with the previous one. Nodes are matched by the identifier that the browser assigns to each DOM node (\texttt{backendNodeId}), which stays the same while the page is not reloaded; the parser keeps it as the node ID (Section~\ref{sec:tree-parser}). A matched node is \textit{unchanged} if its serialized text, its bounding box and the pixels of its crop are the same as in the previous step. Unchanged nodes reuse their image embedding from the previous step; only changed and new nodes pass through the image encoder (Section~\ref{sec:image-embedding}).
 
-The decoder's keys and values can be reused as well, because the page comes before the memory (Section~\ref{sec:decoder}). With causal attention, the keys and values of a node depend only on the instruction and on the nodes before it. If those are the same as in the previous step, the stored keys and values of the node are still exact, in every loop. Since node positions are screen coordinates and not sequence indices (Section~\ref{sec:positional-embedding}), the order of nodes in the sequence can be chosen freely. I therefore place unchanged nodes first, ordered by how many steps they have stayed unchanged, and changed and new nodes last. The decoder then only processes the changed nodes, the memory and the outputs; the unchanged prefix is read from the cache.
+The keys and values computed by the base model cannot be reused across steps, because every node of the page attends to the read memory, which changes at every step (Section~\ref{sec:memory}). Within a step, however, the page is encoded once: its keys and values are shared by all tasks (Section~\ref{sec:lora}) and stay valid when the model expands a node (Section~\ref{sec:traversal}).
 
-The reuse breaks at the first difference: if a node in the middle of the unchanged prefix disappears, every node after it must be processed again. Ordering by stability keeps the parts of the page that change often near the end, where a difference invalidates little.
+The saving depends on how much of the page an action changes. An action that loads a new page or opens a large menu changes most nodes, and little can be reused. On the evaluation datasets, a step reuses the image embeddings of $X$\% of its nodes on average. % TODO: share of reused nodes per step
 
-The saving depends on how much of the page an action changes. An action that loads a new page or opens a large menu changes most nodes, and almost nothing can be reused. \unsure{Report the fraction of reused nodes per step on the evaluation datasets.}
+\subsection{Model pruning}\label{sec:model-pruning}
+Model pruning removes parts of the model that contribute little to its output. I use \textit{structured} pruning, which removes whole units, namely attention heads, channels of the feed-forward layers or entire layers, rather than single weights. The pruned model is a smaller dense model, so it runs faster on ordinary hardware without special support for sparse matrices. The importance of each unit is estimated on a calibration set taken from the training data, and the least important units are removed (Table~\ref{tab:params-training}).
 
-\subsection{Pruning}\label{sec:model-pruning}
-Pruning removes parts of the model that contribute little to its output. I use \textit{structured} pruning, which removes whole units, namely attention heads, channels of the feed-forward layers or entire layers, rather than individual weights. The pruned model is a smaller dense model, so it runs faster on ordinary hardware without special support for sparse matrices. The importance of each unit is estimated on a calibration set taken from the training data, and the least important units are removed. \unsure{Importance criterion and target pruning ratio.} In a looped model each layer is used $R$ times, so removing a unit affects every loop.
-
-\subsection{Quantizations}\label{sec:quantization}
-Quantization stores weights with fewer bits. I quantize the weights of the frozen base model to 4 bits, while activations remain in 16-bit precision during computation. This reduces the memory taken by the base model to about a quarter of its 16-bit size; a model with 3 billion parameters then needs about 1.5~GB for its weights. The trained components, namely the projector, the adapters, the output heads and the classifier, are small and stay in 16-bit precision. \unsure{Quantization method (e.g.\ NF4, GPTQ or AWQ) and whether the embedding models are quantized as well.}
+\subsection{Quantization}\label{sec:quantization}
+Quantization stores weights with fewer bits. I quantize the weights of the frozen base model to 4 bits, while activations stay in 16-bit precision during computation. In 16-bit precision, the 3.8 billion parameters of Phi-4 Mini take about 7.6~GB; in 4 bits they would take about 1.9~GB. The token embedding, which Phi-4 Mini shares with its output layer, stays in 16-bit precision, because it scores every output token, including the node identifiers. Its 615 million parameters take about 1.2~GB, so the base model takes about 2.8~GB in total. The trained components, namely the projector, the adapters and the classifier, also stay in 16-bit precision, and so does the image encoder, which is small compared with the base model.
 
 \subsection{Order of compression}\label{sec:compression-order}
-Compression is applied after training, in four steps:
+Compression is applied after training, in this order:
 \begin{enumerate}
-    \item The shared adapter is merged into the base weights, $W \leftarrow W + \frac{\alpha}{r} B A$. It is active for every token, so keeping it separate brings no benefit, and after merging it costs nothing at inference. The task adapters stay separate, because they are switched on only for their own tokens.
-    \item The merged model is pruned. Pruning comes first because the importance of each unit is easier to estimate on weights in full precision than on rounded 4-bit weights.
+    \item The shared adapter is merged into the weights of the base model. It is active for every token, so keeping it separate brings no benefit, and once merged it costs nothing at inference. The task adapters and the memory adapter stay separate, because they apply only to their own tokens.
+    \item The merged model is pruned. Pruning comes before quantization because the importance of each unit is easier to estimate on full-precision weights than on rounded 4-bit weights.
     \item The pruned model is quantized to 4 bits.
-    \item The task adapters and heads are trained further on top of the pruned and quantized model, so that they compensate for the accuracy lost by compression. The compressed model stays frozen during this training, as in QLoRA.
+    \item Training stages 2 to 5 (Section~\ref{sec:training}) are repeated on top of the compressed model, so that the task adapters, the memory adapter and the classifier make up for the accuracy lost by compression. The compressed model stays frozen during this training, as in QLoRA. % TODO cite: Dettmers et al., QLoRA (2023), for training adapters on a 4-bit base
 \end{enumerate}
-\unsure{Which training stages and data the recovery training repeats.} % TODO cite: Dettmers et al., QLoRA (2023), for training adapters on a 4-bit base
-
-\section{Parameters}\label{sec:parameters}
-Tables~\ref{tab:params-data} to~\ref{tab:params-training} list all parameters of the method. Values marked $^\dagger$ are recommended starting values, not yet tuned; they follow the cited works or common practice and are to be validated. Values marked \unsure{open} have no recommendation yet. Values derived from the base model are fixed once the base model is chosen.
-
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
-        \hline \hline
-        Viewport & $1280 \times 800$ px & \ref{sec:snapshot} \
-        Locale, time zone & \texttt{en-US}, \texttt{Europe/Bratislava} & \ref{sec:snapshot} \
-        Page load event, timeout & \texttt{load}, 60~s & \ref{sec:snapshot} \
-        Network idle wait & at most 3~s & \ref{sec:snapshot} \
-        Additional render wait & 1.5~s & \ref{sec:snapshot} \
-        Computed styles captured & \texttt{display}, \texttt{visibility}, \texttt{opacity}, \texttt{cursor}, \texttt{background-image} & \ref{sec:snapshot} \
-        Maximum attribute length & 120 characters & \ref{sec:pruning-rules} \
-        Merge nested interactive elements & yes, unless the child is interactive on its own & \ref{sec:pruning-rules} \
-        Levels shown at the start of a step & function of the number of elements, \unsure{open} & \ref{sec:traversal} \
-        Maximum expansions per step & 4$^\dagger$ & \ref{sec:traversal} \
-    \end{tabular}
-    \caption{Parameters of page capture, pruning and traversal.}
-    \label{tab:params-data}
-\end{table}
-
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
-        \hline \hline
-        Node representation & vector variant first$^\dagger$ (fewer positions), token variant second & \ref{sec:node-embedding} \
-        Text embedding model & \texttt{nomic-embed-text-v1.5}, \unsure{to confirm} & \ref{sec:text-embedding} \
-        Image embedding model & \texttt{nomic-embed-vision-v1.5} & \ref{sec:image-embedding} \
-        Embedding size $d_e$ & 768 & \ref{sec:projector} \
-        Crop resolution & encoder input resolution & \ref{sec:image-embedding} \
-        Projector & two-layer MLP with GELU$^\dagger$, as in LLaVA-1.5 & \ref{sec:projector} \
-        Combination of text and image & sum$^\dagger$ (handles a missing image without padding) & \ref{sec:projector} \
-        Text length below which an image is embedded, $\ell_{\min}$ & 3 characters$^\dagger$ & \ref{sec:image-embedding} \
-        Modality dropout $p_{\text{img}}$, $p_{\text{txt}}$ & 0.2, 0.1$^\dagger$ & \ref{sec:modality-dropout} \
-        Point of the box used as position & centre$^\dagger$ & \ref{sec:positional-embedding} \
-        Position grid resolution & 8~px per unit$^\dagger$ ($160 \times 100$ grid; smaller than most icons) & \ref{sec:positional-embedding} \
-    \end{tabular}
-    \caption{Parameters of node embedding.}
-    \label{tab:params-embedding}
-\end{table}
-
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
-        \hline \hline
-        Base model & \unsure{open} & \ref{sec:base-model} \
-        Hidden size $d$, key--value size $d_{kv}$ & from the base model & \ref{sec:base-model} \
-        Prelude, block, coda & first and last quarter of the layers as prelude and coda, the middle half looped$^\dagger$ & \ref{sec:looping} \
-        Number of loops $R$ & 2 & \ref{sec:looping} \
-        Adaptive halting & none & \ref{sec:looping} \
-        Key--value cache & separate per loop & \ref{sec:looping} \
-        Number of memory tokens $m$ & 16$^\dagger$ & \ref{sec:memory} \
-        Number of node identifiers $K$ & 512$^\dagger$ & \ref{sec:output-heads} \
-        Shared adapter: rank, $\alpha$, target matrices & 16, 32, all attention and MLP projections$^\dagger$ & \ref{sec:lora} \
-        Task adapters (aLoRA): rank, $\alpha$, target matrices & 32, 64, attention projections$^\dagger$; rank as used by the aLoRA authors & \ref{sec:lora} \
-        Invocation sequences of task adapters & one reserved token per task$^\dagger$ & \ref{sec:lora} \
-        Output head initialisation & copy of the base model's output layer$^\dagger$ & \ref{sec:output-heads} \
-        Escalation classifier & logistic regression on mean-pooled keys and values of the last layer in the last loop$^\dagger$ & \ref{sec:act-escalate} \
-        Escalation threshold $\theta$ & set for a recall of 0.95 on risky validation steps$^\dagger$ & \ref{sec:act-escalate} \
-    \end{tabular}
-    \caption{Parameters of the decoder.}
-    \label{tab:params-decoder}
-\end{table}
-
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{p{6cm}|p{4.5cm}|l}
-        \textbf{Parameter} & \textbf{Value} & \textbf{Section} \
-        \hline \hline
-        Training datasets & Mind2Web, WebChain, WebLINX & \ref{sec:training-data} \
-        Alignment objectives and their ratio & node reconstruction and spatial questions, 1:1$^\dagger$ & \ref{sec:training-alignment} \
-        RL algorithm & GRPO$^\dagger$ (no value model, small memory footprint) & \ref{sec:training-exploration} \
-        Expansion penalty $\lambda$ & 0.05$^\dagger$ & \ref{sec:training-exploration} \
-        Looping objective & next-token prediction and KL to the unlooped model, 1:1$^\dagger$ & \ref{sec:post-training-looping} \
-        Mixing ratio of task losses & selection to description 3:1$^\dagger$ & \ref{sec:training-lora} \
-        Steps of backpropagation through memory $k$ & 4$^\dagger$, the largest value used in RMT & \ref{sec:training-memory} \
-        Task-length curriculum & 1, 2, 4, 8 steps$^\dagger$ & \ref{sec:training-memory} \
-        Weight of risky steps in the escalation loss & inverse class frequency$^\dagger$ & \ref{sec:training-escalate} \
-        Optimizer & AdamW$^\dagger$ & \ref{sec:training} \
-        Learning rate & $10^{-3}$ for the projector and identifier vectors, $2 \cdot 10^{-4}$ for adapters$^\dagger$ & \ref{sec:training} \
-        Batch size, epochs per stage & \unsure{open} & \ref{sec:training} \
-        Pruning criterion and ratio & activation-based importance, 20\% of units$^\dagger$; structured & \ref{sec:model-pruning} \
-        Quantization & 4-bit weights, NF4$^\dagger$ (allows QLoRA-style recovery training) & \ref{sec:quantization} \
-        Hardware & \unsure{open} & \ref{sec:implementation} \
-    \end{tabular}
-    \caption{Parameters of training and compression.}
-    \label{tab:params-training}
-\end{table}
 
 \section{Implementation}\label{sec:implementation}
-The page capture, parsing and pruning are implemented in Python with Playwright and BeautifulSoup in the package \texttt{page\_extractor}. The model is implemented in PyTorch with the Hugging Face Transformers library, and the adapters with the PEFT library. \unsure{Model implementation does not exist yet; libraries taken from the design specification. Add the repository link, library versions and hardware used for training and inference.}
+The method is implemented in Python\footnote{\url{https://github.com/AdrianBindas/llm-web-navigation}}. The package \texttt{dataset\_import} converts the datasets to a common format, the package \texttt{browser} captures live pages with Playwright, and the package \texttt{page\_pruning} parses and prunes pages with BeautifulSoup. The model is implemented in PyTorch with the Hugging Face Transformers library, and the adapters with the PEFT library.
