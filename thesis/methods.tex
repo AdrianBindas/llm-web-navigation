@@ -31,7 +31,7 @@ Pruning errors are left out of training. In evaluation they count as wrong predi
 
 \begin{figure}
     \centering
-    \includegraphics[angle=90,height=\textheight]{assets/method_diagram.png}
+    \includegraphics[angle=90,height=0.98\textheight]{assets/method_diagram.png}
     \caption{Overview of the method.}
     \label{fig:method_diagram}
 \end{figure}
@@ -266,5 +266,5 @@ Compression is applied after training, in this order:
     \item Training stages 2 to 5 (Section~\ref{sec:training}) are repeated on top of the compressed model, so that the task adapters, the memory adapter and the classifier make up for the accuracy lost by compression. The compressed model stays frozen during this training, as in QLoRA~\parencite{dettmers_qlora_2023}.
 \end{enumerate}
 
-\section{Implementation}\label{sec:implementation}
+\chapter{Implementation}\label{chap:implementation}
 The method is implemented in Python\footnote{\url{https://github.com/AdrianBindas/llm-web-navigation}}. The package \texttt{dataset\_import} converts the datasets to a common format, the package \texttt{browser} captures live pages with Playwright, and the package \texttt{page\_pruning} parses and prunes pages with BeautifulSoup. The model is implemented in PyTorch with the Hugging Face Transformers library, and the adapters with the PEFT library.

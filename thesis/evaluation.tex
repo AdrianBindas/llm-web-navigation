@@ -1,7 +1,6 @@
 \chapter{Evaluation}\label{chap:evaluation}
 
 The agent was designed to be accessible, robust and selective (Chapter~\ref{chap:method}). This chapter measures how well it meets these goals: how often it selects the correct action, how much computation it spends on a step, and how much memory it requires compared to other methods. Section~\ref{sec:eval-setup} describes the data, protocol and metrics shared by all experiments. Section~\ref{sec:eval-pruning} evaluates page pruning on its own, because pruning runs before any learned model and decides which elements the agent can choose from.
-% TODO: extend the overview as the remaining sections are written
 
 \section{Evaluation setup}\label{sec:eval-setup}
 
@@ -9,12 +8,12 @@ The agent was designed to be accessible, robust and selective (Chapter~\ref{chap
 I evaluate the agent on the test splits of Mind2Web, WebLINX and WebChain (Table~\ref{tab:eval-splits}). Section~\ref{sec:datasets} describes the datasets and their conversion to a common format. Aguvis contains only training steps of Mind2Web, so it is not used for evaluation.
 
 Each test split differs from the training data in a different way, which shows how far the agent generalises. Mind2Web has three test splits~\parencite{deng_mind2web_2023}: Cross-Task contains new tasks on websites seen in training, Cross-Website new websites from domains seen in training, and Cross-Domain websites from domains not seen in training. WebLINX has one in-distribution test split and four out-of-distribution splits~\parencite{lu_weblinx_2024}, with new websites, new website subcategories, new geographic regions, and demonstrations in which the instructor does not see the screen. WebChain has a single test split~\parencite{fan_webchain_2026}.
-% TODO: verify the descriptions of the WebLINX and WebChain test splits against their papers
+% TODO
 
 \begin{table}[h!]
     \centering
     \begin{tabular}{l|l|l|r|r}
-        \textbf{Dataset} & \textbf{Split} & \textbf{Differs from training in} & \textbf{Tasks} & \textbf{Steps} \\
+        \textbf{Dataset} & \textbf{Split} & \textbf{Difference from training} & \textbf{Tasks} & \textbf{Steps} \\
         \hline \hline
         Mind2Web & Cross-Task    & tasks                                 & $X$ & $X$ \\ % TODO: task and step counts
         Mind2Web & Cross-Website & websites                              & $X$ & $X$ \\
@@ -24,35 +23,29 @@ Each test split differs from the training data in a different way, which shows h
         WebLINX  & Test-Cat      & website subcategories                 & $X$ & $X$ \\
         WebLINX  & Test-Geo      & geographic regions                    & $X$ & $X$ \\
         WebLINX  & Test-Vis      & instructor does not see the screen    & $X$ & $X$ \\
-        WebChain & Test          & $X$                                   & $X$ & $X$ \\ % TODO: what the WebChain test split holds out
+        WebChain & Test          & --                                   & $X$ & $X$ \\ % TODO: webchain
     \end{tabular}
     \caption{Test splits. Only the evaluated steps are counted (Section~\ref{sec:eval-protocol}).}
     \label{tab:eval-splits}
 \end{table}
 
-Parameters that are not learned by gradient descent, namely the node budget and the preview length (Table~\ref{tab:params-data}) and the escalation threshold (Table~\ref{tab:params-decoder}), are chosen on validation data, never on test data. WebLINX provides a validation split. For Mind2Web and WebChain, I hold out $X$ and $Y$ tasks from their training data. The tasks held out from Mind2Web are also removed from Aguvis, which shares its pages. % TODO: choose the held-out tasks
+Parameters that are not learned by gradient descent, namely the node budget and the preview length (Table~\ref{tab:params-data}) and the escalation threshold (Table~\ref{tab:params-decoder}), are chosen on validation data, never on test data. WebLINX provides a validation split. For Mind2Web and WebChain, I hold out $X$ and $Y$ tasks from their training data. The tasks held out from Mind2Web are also removed from Aguvis, which shares its pages. % TODO
 
-Most test steps are on English pages. WebChain contains $X$ test steps on Chinese pages, and WebLINX $Y$ test steps on pages in other languages. I report the results for each language separately. % TODO: step counts per language
+Most test steps are on English pages. WebChain contains $X$ test steps on Chinese pages, and WebLINX $Y$ test steps on pages in other languages. I report the results for each language separately. % TODO
 
-\subsection{Protocol}\label{sec:eval-protocol}
-The evaluation is offline: the agent goes through the recorded steps of each task in order but never acts on a live page. At each step it receives the instruction and the recorded page, may expand collapsed nodes (Section~\ref{sec:traversal}), and predicts one action. The next page is always the recorded one, whatever the agent predicted, as in training (Section~\ref{sec:training-memory}). The memory carries the agent's own predictions to the next step. The instruction is the task instruction for Mind2Web and WebChain, and the latest message of the instructor for WebLINX (Section~\ref{sec:datasets}).
-
-Steps that break a consistency rule of the conversion stay in the history of their task but are not evaluated. A step whose target was removed by pruning is evaluated and counts as a wrong prediction, so the results include the errors of pruning. Decoding is greedy (Section~\ref{sec:output-heads}), so a trained model gives the same predictions on every run.
-% TODO: number of training runs per configuration; with a single run, the confidence intervals cover variation over tasks but not over training runs
-
-A prediction that differs from the recorded action counts as wrong, even when it would also complete the task, for example a click on another link to the same page. Offline evaluation therefore undercounts correct steps. On the other hand, it never requires the agent to recover from its own mistakes, because the next page is always the recorded one.
+\subsection{Pipeline}\label{sec:eval-protocol}
+The evaluation is executed offline, where the agent goes through the recorded steps of each task in order but never acts on a live page. At each step it receives the instruction and the recorded page, may expand collapsed nodes (Section~\ref{sec:traversal}), and predicts one action. The next page is always the recorded one, whatever the agent predicted, as in training (Section~\ref{sec:training-memory}). The memory carries the agent's own predictions to the next step. The instruction is the task instruction for Mind2Web and WebChain, and the latest message of the instructor for WebLINX (Section~\ref{sec:datasets}).
 
 \subsection{Metrics}\label{sec:eval-metrics}
-\paragraph{Accuracy.} A predicted action has a type, a target node and arguments (Table~\ref{tab:actions}). I report
 \begin{itemize}
     \item \textit{element accuracy}, the share of steps with a target in which the agent selects the target node of the pruned tree;
-    \item \textit{action-type accuracy}, the share of steps in which the action type is correct;
+    \item \textit{action accuracy}, the share of steps in which the action type is correct;
     \item \textit{step success rate}, the share of steps in which the action type, the target and all arguments are correct; and
     \item \textit{task success rate}, the share of tasks in which every evaluated step succeeds.
 \end{itemize}
-A text argument is correct if it equals the recorded text after both are lowercased and their whitespace is normalised. A key name or a URL must match exactly, and a scroll or a drag must move in the recorded direction. % TODO: confirm the matching rules for arguments
+A text argument is correct if it equals the recorded text after both are lowercased and their whitespace is normalised. A key name or a URL must match exactly, and a scroll or a drag must move in the recorded direction.
 
-To compare with published results, I also compute the metrics defined by the authors of each dataset: element accuracy, operation F1 and step success rate for Mind2Web~\parencite{deng_mind2web_2023}, and the overall score for WebLINX~\parencite{lu_weblinx_2024}. These comparisons are approximate, because each published method chooses from its own set of candidate elements. % TODO: verify the metric names and definitions in both papers
+To compare with published results, I also compute the metrics defined by the authors of each dataset: element accuracy, operation F1 and step success rate for Mind2Web~\parencite{deng_mind2web_2023}, and the overall score for WebLINX~\parencite{lu_weblinx_2024}. These comparisons are approximate, because each published method chooses from its own set of candidate elements. % TODO
 
 Methods that predict a point on the screenshot instead of an element are scored by whether the point lies inside the box of the target~\parencite{cheng_seeclick_2024}. To compare the agent with them, I take the centre of the box of the predicted node as its point and apply the same test. WebChain pages carry no positions (Section~\ref{sec:datasets}), so this comparison is limited to Mind2Web and WebLINX.
 
@@ -60,76 +53,17 @@ Methods that predict a point on the screenshot instead of an element are scored 
 \begin{itemize}
     \item \textit{input length}, the number of positions the decoder reads, including the memory, the page and the image tokens;
     \item the number of \textit{expansions} (Section~\ref{sec:traversal});
-    \item the number of \textit{image-encoder calls} (Section~\ref{sec:image-embedding});
+    \item the number of \textit{visual tokens} (Section~\ref{sec:image-embedding});
     \item \textit{latency}, split into page capture, pruning, image embedding, encoding of the input, and generation of the output; and
     \item \textit{peak GPU memory}, together with the \textit{size of the model} on disk.
 \end{itemize}
-Page capture needs a live browser, so it is measured only on live pages. All times are measured on the hardware listed in Table~\ref{tab:params-training}, one step at a time, after $X$ warm-up steps. I report the median over the steps of a split, because a few very large pages would dominate the mean. % TODO: number of warm-up steps
+All times are measured on the hardware listed in Table~\ref{tab:params-training}, one step at a time, after $X$ warm-up steps. I report the median over the steps of a split, because a few very large pages would dominate the mean. % TODO
 
 \paragraph{Escalation.} The act/escalate classifier (Section~\ref{sec:act-escalate}) is evaluated on the test steps, labelled as risky or safe in the same way as the training steps (Section~\ref{sec:training-escalate}). I report its recall, the share of risky steps it escalates, and its precision, the share of escalated steps that are risky. I also report the number of safe steps escalated per task, since each of them interrupts the user without need. The labels come from keyword rules and a language model, so these metrics measure agreement with the labels; the hand-checked sample in Section~\ref{sec:training-escalate} shows how far the labels can be trusted.
 
-\paragraph{Confidence intervals.} Steps of one task depend on each other, so I resample whole tasks rather than steps. For each metric, I draw $X$ bootstrap samples of the tasks of a split, with replacement, and report the 95\% percentile interval. When two configurations are compared, both are evaluated on the same bootstrap samples, and the difference between them is reported with its own interval. % TODO: number of bootstrap samples
+\paragraph{Confidence intervals.} Steps of one task depend on each other, so I resample whole tasks rather than steps. For each metric, I draw $X$ bootstrap samples of the tasks of a split, with replacement, and report the 95\% percentile interval. When two configurations are compared, both are evaluated on the same bootstrap samples, and the difference between them is reported with its own interval. % TODO
 
 \section{Page pruning}\label{sec:eval-pruning}
 Pruning (Section~\ref{sec:tree-pruning}) runs before any learned model and does not depend on the instruction, so it can be evaluated on its own. It should remove as many elements as possible while keeping every element the agent may need. The two aims are not equally important: an element kept without need costs a few positions, while a removed target cannot be selected at all.
 
-I measure pruning on the pages of all test steps (Section~\ref{sec:eval-data}) and on $X$ live pages captured with the browser (Table~\ref{tab:browser-config}). Live pages come with a DOM snapshot, which the datasets lack. They have no recorded actions, so they are used only to measure how much pruning removes.
-% TODO: choose the live pages, for example the websites of the live evaluation
-% TODO: state which pages were inspected while the rules were written; if test pages were among them, say so here
-
-\subsection{Size of the pruned page}\label{sec:eval-pruning-size}
-I count the elements of each page before pruning, in the tree built by the parser (Section~\ref{sec:tree-parser}), and after pruning. Text nodes are not counted. The reduction is one minus the ratio of the total number of elements after pruning to the total before, so large pages weigh more than small ones. The decoder pays for tokens rather than elements, so I also count tokens of the Phi-4 Mini tokenizer~\parencite{abouelenin_phi-4-mini_2025} in the HTML source and in the serialized pruned tree (Section~\ref{sec:text-embedding}). The decoder reads even fewer tokens, because it opens the pruned tree gradually (Section~\ref{sec:traversal}).
-
-Table~\ref{tab:eval-pruning-size} lists the results for each dataset and page source, and Figure~\ref{fig:eval-pruning-example} shows a small page before and after pruning. On the test pages, pruning removes $X$\% of the elements and $Y$\% of the tokens. % TODO: results
-
-The page source limits how much can be pruned, because HTML and AX trees lack signals that a DOM snapshot has (Table~\ref{tab:page-sources}). I measure this on the same pages in two ways. On WebChain, I prune each page from its HTML alone, from its AX tree alone, and from both together. On live pages, I prune the DOM snapshot and the HTML that the browser serialises from it. Pruning the DOM snapshot removes $X$\% of the elements of live pages, and pruning their HTML removes $Y$\%. % TODO: results
-
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{l|l|r|r|r|r|r|r}
-        \textbf{Dataset} & \textbf{Source} & \textbf{Pages} & \multicolumn{2}{c|}{\textbf{Elements}} & \textbf{Reduction} & \multicolumn{2}{c}{\textbf{Tokens}} \\
-         & & & before & after & & before & after \\
-        \hline \hline
-        Mind2Web & HTML          & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\ % TODO: results
-        WebLINX  & HTML          & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\
-        WebChain & HTML, AX tree & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\
-        WebChain & HTML          & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\
-        WebChain & AX tree       & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\
-        Live     & DOM snapshot  & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\
-        Live     & HTML          & $X$ & $X$ & $X$ & $X$\% & $X$ & $X$ \\
-    \end{tabular}
-    \caption{Size of the test pages before and after pruning, as the mean per page. The reduction is computed from the total number of elements over all pages. Tokens before pruning are counted in the HTML source of the page.}
-    \label{tab:eval-pruning-size}
-\end{table}
-
-\begin{figure}[h!]
-    \centering
-    % \includegraphics[width=\textwidth]{assets/pruning_example.png}
-    \fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering TODO: example rendered with \texttt{scripts/visualize\_pruning.py}}}
-    \caption{Tree of a $X$ page before (left) and after (right) pruning. Red outlines mark elements removed with their subtree, orange outlines elements that are dropped or replaced by their children.} % TODO: choose the page
-    \label{fig:eval-pruning-example}
-\end{figure}
-
-\subsection{Retained targets}\label{sec:eval-pruning-targets}
-A target removed by pruning cannot be selected, so the share of steps whose target is retained is an upper bound on element accuracy. A target is retained if it, or the node it is mapped to (Section~\ref{sec:datasets}), is in the pruned tree. I measure retention on all test steps with a target; live pages have no recorded targets and are left out.
-% TODO: define the mapping of targets that pruning replaces by their children
-
-Table~\ref{tab:eval-pruning-targets} lists retention by dataset and action type. Pruning keeps the target in $X$\% of the test steps. For each removed target, I record which question of Section~\ref{sec:tree-pruning} removed it: $X$\% were not rendered, $Y$\% not shown and $Z$\% not needed. I inspect $X$ removed targets by hand to separate errors of the rules from errors in the data, such as a target that was hidden when the page was recorded. % TODO: results and categories of the manual inspection
-
-\begin{table}[h!]
-    \centering
-    \begin{tabular}{l|r|r|r|r|r|r}
-        \textbf{Dataset} & \textbf{Steps} & \texttt{click} & \texttt{type} & \texttt{select} & \textbf{Other} & \textbf{All} \\
-        \hline \hline
-        Mind2Web & $X$ & $X$\% & $X$\% & $X$\% & $X$\% & $X$\% \\ % TODO: results
-        WebLINX  & $X$ & $X$\% & $X$\% & $X$\% & $X$\% & $X$\% \\
-        WebChain & $X$ & $X$\% & $X$\% & $X$\% & $X$\% & $X$\% \\
-        \hline
-        All      & $X$ & $X$\% & $X$\% & $X$\% & $X$\% & $X$\% \\
-    \end{tabular}
-    \caption{Share of test steps whose target is retained after pruning, by action type. Steps is the number of test steps with a target.}
-    \label{tab:eval-pruning-targets}
-\end{table}
-
-\subsection{Image crops and pruning time}\label{sec:eval-pruning-other}
-After pruning, $X$\% of the nodes of the test pages receive an image crop (Table~\ref{tab:image-nodes}). WebChain pages have no positions and therefore no crops. The median pruning time is $X$~ms per page on dataset pages and $Y$~ms on live pages. % TODO: results
+I measure pruning on the pages of all test steps (Section~\ref{sec:eval-data}) and on $X$ live pages captured with the browser (Table~\ref{tab:browser-config}). Live pages come with a DOM snapshot, which the datasets lack. They have no recorded actions, so they are used only to measure how much pruning removes. % TODO

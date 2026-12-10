@@ -16,7 +16,7 @@ Agent should be "**accessible** (safe, small)", "**robust** (fidelity-agnostic)"
 Kept here in case looping returns. Issue: requires too much data and computation.
 
 ## Looped transformer
-- A looped transformer passes the hidden states through the same layers several times, which increases the depth of computation without adding parameters. 
+A looped transformer passes the hidden states through the same layers several times, which increases the depth of computation without adding parameters. 
 
 ## Alternatives to looping
 Training a looped model may need a lot of data. These options also give the model more reasoning on difficult steps, with less data or less computation at inference:
