@@ -7,7 +7,7 @@ text that the output leaves out are struck through. Meant for small pages.
     uv run --with graphviz python scripts/visualize_pruning.py --html page.html -o pruning.png
 
 Examples:
-1. weblinx/steps/ldasoxo/005/page.html
+1. weblinx/trees/ldasoxo/005.html
 2. webchain/steps/26c07020744e4c6cae9ae1f594849766fcb3f194b92619d9034b26c89f0c7b47/000/ax_tree.json
 """
 
