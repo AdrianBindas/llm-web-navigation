@@ -75,6 +75,11 @@ pixels as the screenshot. The server does not resolve
 DOM nodes: the action hits whatever is at the point, as a real mouse would.
 A point outside the viewport is an error.
 
+When the user zooms a headed page (Ctrl +/-), the DOM snapshot boxes, the
+screenshot and the viewport are in zoomed pixels, while the mouse takes CSS
+pixels. The server divides points and motions by the zoom before it moves the
+mouse.
+
 ### Page behaviour
 - A new tab or popup is ignored; the session stays on its page.
 - JavaScript dialogs are dismissed (`confirm` and `prompt` get Cancel).
@@ -87,8 +92,8 @@ A point outside the viewport is an error.
 - Installed Chrome (`channel="chrome"`), headless by default.
 - Headless, the page has the fixed `--viewport` size. Headed, the window
   opens with a page area of that size and the page follows the window when
-  the user resizes it; `/snapshot` returns the current viewport and points are
-  checked against it.
+  the user resizes or zooms it; `/snapshot` returns the current viewport and
+  points are checked against it.
 - Chrome is started with `--force-device-scale-factor=1`: a headed window on
   a scaled display (e.g. 200 % in Windows) would otherwise report DOM snapshot
   boxes in screen pixels, twice the CSS pixels of the screenshot.

@@ -1,7 +1,7 @@
 """Actions the agent performs on a page, and how each one is carried out.
 
-Points `[x, y]` and motions `[dx, dy]` are in viewport pixels; positive motion
-is right / down.
+Points `[x, y]` and motions `[dx, dy]` are in viewport pixels, the pixels of the
+screenshot; positive motion is right / down.
 """
 
 import logging
@@ -197,19 +197,19 @@ def _perform(session, action):
             mouse.click(*point)
             keyboard.press("ControlOrMeta+V")
         case "drag":
-            x, y = _check_point(session, *action.point)
-            dx, dy = action.motion
-            _check_point(session, x + dx, y + dy, "drag end")
-            mouse.move(x, y)
+            (x, y), (dx, dy) = action.point, action.motion
+            start = _check_point(session, x, y)
+            end = _check_point(session, x + dx, y + dy, "drag end")
+            mouse.move(*start)
             mouse.down()
-            mouse.move(x + dx, y + dy, steps=DRAG_STEPS)
+            mouse.move(*end, steps=DRAG_STEPS)
             mouse.up()
         case "scroll":
             if action.point is None:
-                mouse.move(session.viewport["width"] / 2, session.viewport["height"] / 2)
+                mouse.move(*_check_point(session, session.viewport["width"] / 2, session.viewport["height"] / 2))
             else:
                 mouse.move(*_check_point(session, *action.point))
-            mouse.wheel(*action.motion)
+            mouse.wheel(*(delta / session.zoom for delta in action.motion))
         case "press_key":
             if action.point is not None:
                 mouse.click(*_check_point(session, *action.point))
@@ -223,19 +223,21 @@ def _perform(session, action):
 
 
 def _check_point(session, x, y, what="point"):
+    """The point, given in screenshot pixels, in the CSS pixels the mouse takes."""
     width, height = session.viewport["width"], session.viewport["height"]
     if not (0 <= x < width and 0 <= y < height):
         raise ActionError(f"{what} ({x:g}, {y:g}) is outside the viewport ({width}x{height})")
-    return x, y
+    zoom = session.zoom
+    return x / zoom, y / zoom
 
 
 def _on_element(session, action, function, arg=None):
     """Run function on the element at the action's point; its message becomes an ActionError."""
-    x, y = _check_point(session, *action.point)
+    point = _check_point(session, *action.point)
     try:
-        problem = session.call_at(x, y, function, arg)
+        problem = session.call_at(*point, function, arg)
     except Exception as exc:
-        raise ActionError(f"cannot reach the element at ({x:g}, {y:g}): {first_line(exc)}") from exc
+        raise ActionError("cannot reach the element at ({:g}, {:g}): {}".format(*action.point, first_line(exc))) from exc
     if problem:
         raise ActionError(problem)
-    return x, y
+    return point

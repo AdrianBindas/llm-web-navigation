@@ -1,3 +1,4 @@
+import base64
 import logging
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -106,10 +107,23 @@ class BrowserSession:
 
     @property
     def viewport(self):
-        """The page area in CSS pixels; a headed page follows its window size."""
+        """The page area in screenshot pixels; a headed page follows its window size."""
         if self.headless or self.page is None:
             return self.requested_viewport
-        return self.page.evaluate("({width: innerWidth, height: innerHeight})")
+        return self.page.evaluate("({width: Math.round(innerWidth * devicePixelRatio), "
+                                  "height: Math.round(innerHeight * devicePixelRatio)})")
+
+    @property
+    def zoom(self):
+        """
+        Screenshot pixels per CSS pixel, the browser zoom (Ctrl +/-) of a headed
+        page. The DOM snapshot and the screenshot are in zoomed pixels, while
+        the mouse takes CSS pixels.
+        """
+        if self.headless or self.page is None:
+            return 1
+        # The device scale factor is fixed to 1 by CHROME_ARGS, so this is the zoom alone.
+        return self.page.evaluate("devicePixelRatio")
 
     def _fit_window(self):
         """Size the window so that its page area is the requested viewport."""
@@ -155,8 +169,12 @@ class BrowserSession:
         earlier = history["entries"][:history["currentIndex"]]
         return any(entry["url"] != "about:blank" for entry in earlier)
 
-    def screenshot(self, full_page=False):
-        return self.page.screenshot(full_page=full_page)
+    def screenshot(self):
+        """
+        The viewport as PNG bytes. Playwright's page.screenshot crops a zoomed
+        page to its size in CSS pixels, so the page is captured directly.
+        """
+        return base64.b64decode(self._cdp.send("Page.captureScreenshot")["data"])
 
     def capture_snapshot(self):
         return self._cdp.send(
@@ -166,8 +184,8 @@ class BrowserSession:
 
     def call_at(self, x, y, function, arg=None):
         """
-        Call a JavaScript function on the element at viewport point (x, y), the
-        element a click there would hit (also inside iframes). The function gets
+        Call a JavaScript function on the element at point (x, y) in CSS pixels,
+        the element a click there would hit (also inside iframes). The function gets
         the element as `this` and arg as its argument; its result is returned.
         """
         node = self._cdp.send("DOM.getNodeForLocation", {

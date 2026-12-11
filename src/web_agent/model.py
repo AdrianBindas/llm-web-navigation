@@ -35,6 +35,14 @@ class LocalModel:
             AutoProcessor,
             AutoTokenizer,
         )
+        from transformers.integrations import sdpa_attention
+
+        if not torch.backends.cuda.is_flash_attention_available():
+            # Without flash attention (PyTorch on Windows), grouped-query attention
+            # falls back to the math kernel, which holds the whole attention matrix:
+            # 10 GiB for an 18k-token page. With the key/value heads repeated,
+            # the memory-efficient kernel runs instead.
+            sdpa_attention.use_gqa_in_sdpa = lambda attention_mask, key: False
 
         if self.device == "auto":
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
