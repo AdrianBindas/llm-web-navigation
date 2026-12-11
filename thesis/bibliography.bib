@@ -15,18 +15,15 @@
 
 @inproceedings{deng_mind2web_2023,
 author = {Deng, Xiang and Gu, Yu and Zheng, Boyuan and Chen, Shijie and Stevens, Samuel and Wang, Boshi and Sun, Huan and Su, Yu},
-title = {MIND2WEB: towards a generalist agent for the web},
+title = {{Mind2Web}: {Towards} a {Generalist} {Agent} for the {Web}},
 year = {2023},
-publisher = {Curran Associates Inc.},
-address = {Red Hook, NY, USA},
+publisher = {Curran Associates, Inc.},
 abstract = {We introduce MIND2WEB, the first dataset for developing and evaluating generalist agents for the web that can follow language instructions to complete complex tasks on any website. Existing datasets for web agents either use simulated websites or only cover a limited set of websites and tasks, thus not suitable for generalist web agents. With over 2,000 open-ended tasks collected from 137 websites spanning 31 domains and crowdsourced action sequences for the tasks, MIND2WEB provides three necessary ingredients for building generalist web agents: 1) diverse domains, websites, and tasks, 2) use of real-world websites instead of simulated and simplified ones, and 3) a broad spectrum of user interaction patterns. Based on MIND2WEB, we conduct an initial exploration of using large language models (LLMs) for building generalist web agents. While the raw HTML of real-world websites are often too large to be fed to LLMs, we show that first filtering it with a small LM significantly improves the effectiveness and efficiency of LLMs. Our solution demonstrates a decent level of performance, even on websites or entire domains the model has never seen before, but there is still a substantial room to improve towards truly generalizable agents. We open-source our dataset, model implementation, and trained models (https://osu-nlp-group.github.io/Mind2Web) to facilitate further research on building a generalist agent for the web.},
-booktitle = {Proceedings of the 37th International Conference on Neural Information Processing Systems},
-articleno = {1220},
-numpages = {24},
-location = {New Orleans, LA, USA},
-series = {NIPS '23},
-url = {https://dl.acm.org/doi/10.5555/3666122.3667342},
-pages = {28091 -- 28114},
+booktitle = {Advances in {Neural} {Information} {Processing} {Systems}, {Datasets} and {Benchmarks} {Track}},
+volume = {36},
+pages = {28091--28114},
+doi = {10.52202/075280-1220},
+url = {https://proceedings.neurips.cc/paper_files/paper/2023/hash/5950bf290a1570ea401bf98882128160-Abstract-Datasets_and_Benchmarks.html},
 }
 
 @inproceedings{he_webvoyager_2024,
@@ -60,22 +57,20 @@ author={Yixiao Song and Katherine Thai and Chau Minh Pham and Yapei Chang and Ma
 booktitle={Second Conference on Language Modeling},
 year={2025},
 url={https://openreview.net/forum?id=0JzWiigkUy},
-booktitle = {COLM 2025},
 }
 
 @inproceedings{erdogan_plan-and-act_2025,
 author = {Erdogan, Lutfi Eren and Lee, Nicholas and Kim, Sehoon and Moon, Suhong and Furuta, Hiroki and Anumanchipalli, Gopala and Keutzer, Kurt and Gholami, Amir},
-title = {PLAN-AND-ACT: improving planning of agents for long-horizon tasks},
+title = {{Plan}-and-{Act}: {Improving} {Planning} of {Agents} for {Long}-{Horizon} {Tasks}},
 year = {2025},
-publisher = {JMLR.org},
+publisher = {PMLR},
 abstract = {Large language models (LLMs) have shown remarkable advancements in enabling language agents to tackle simple tasks. However, applying them for complex, multi-step, long-horizon tasks remains a challenge. Recent work have found success by separating high-level planning from low-level execution, which enables the model to effectively balance high-level planning objectives and low-level execution details. However, generating accurate plans remains difficult since LLMs are not inherently trained for this task. To address this, we propose PLAN-AND-ACT, a novel framework that incorporates explicit planning into LLM-based agents and introduces a scalable method to enhance plan generation through a novel synthetic data generation method. PLAN-AND-ACT consists of a PLANNER model which generates structured, high-level plans to achieve user goals, and an EXECUTOR model that translates these plans into environment-specific actions. To train the PLANNER effectively, we introduce a synthetic data generation method that annotates ground-truth trajectories with feasible plans, augmented with diverse and extensive examples to enhance generalization. We evaluate PLAN-AND-ACT using web navigation as a representative long-horizon planning environment, demonstrating a state-of-the-art 57.58\% success rate on the WebArena-Lite benchmark as well as a text-only state-of-the-art 81.36\% success rate on WebVoyager.},
 booktitle = {Proceedings of the 42nd International Conference on Machine Learning},
-articleno = {594},
-numpages = {44},
-location = {Vancouver, Canada},
-series = {ICML'25},
-url = {https://dl.acm.org/doi/10.5555/3780338.3780932}
-}}
+series = {Proceedings of Machine Learning Research},
+volume = {267},
+pages = {15419--15462},
+url = {https://proceedings.mlr.press/v267/erdogan25a.html}
+}
 
 @inproceedings{tao_webwise_2024,
 	address = {Mexico City, Mexico},
@@ -104,24 +99,25 @@ url = {https://dl.acm.org/doi/10.5555/3780338.3780932}
 	publisher = {arXiv},
 	author = {Lutz, Michael and Bohra, Arth and Saroyan, Manvel and Harutyunyan, Artem and Campagna, Giovanni},
 	year = {2024},
-	note = {Version Number: 1},
 	keywords = {Computation and Language (cs.CL), FOS: Computer and information sciences, Artificial Intelligence (cs.AI), text},
 	annote = {In context demonstration generation and retrieval
 },
 	file = {PDF:C\:\\Users\\Adrian\\Zotero\\storage\\EMCI37XH\\Lutz et al. - 2024 - WILBUR Adaptive In-Context Learning for Robust and Accurate Web Agents.pdf:application/pdf},
 }
 
-@misc{wang_colorbrowseragent_2026,
+@inproceedings{wang_colorbrowseragent_2026,
+	address = {San Diego, California, USA},
 	title = {{ColorBrowserAgent}: {Complex} {Long}-{Horizon} {Browser} {Agent} with {Adaptive} {Knowledge} {Evolution}},
 	copyright = {arXiv.org perpetual, non-exclusive license},
 	shorttitle = {{ColorBrowserAgent}},
-	url = {https://arxiv.org/abs/2601.07262},
-	doi = {10.48550/ARXIV.2601.07262},
+	url = {https://aclanthology.org/2026.acl-industry.46},
+	doi = {10.18653/v1/2026.acl-industry.46},
+	booktitle = {Proceedings of the 64th {Annual} {Meeting} of the {Association} for {Computational} {Linguistics} ({Volume} 6: {Industry} {Track})},
+	pages = {665--680},
 	abstract = {With the advancement of vision-language models, web automation has made significant progress. However, deploying autonomous agents in real-world settings remains challenging, primarily due to site heterogeneity, where generalist models lack domain-specific priors for diverse interfaces, and long-horizon instability, characterized by the accumulation of decision drift over extended interactions. To address these challenges, we introduce ColorBrowserAgent (Complex Long-Horizon Browser Agent), a knowledge-evolving agent for robust web automation. Our approach addresses these challenges through two synergistic mechanisms: human-in-the-loop knowledge adaptation that transforms sparse human feedback into reusable domain knowledge, and knowledge-aligned progressive summarization that stabilizes long interactions through memory compression. Extensive experiments on WebArena, WebChoreArena and industrial deployment show that ColorBrowserAgent consistently outperforms strong baselines. It achieves a state-of-the-art success rate of 71.2\% on WebArena and maintains 47.4\% performance under zero-shot transfer setting on WebChoreArena. In commercial deployment, it improves user satisfaction by 19.3\% relatively, verifying its robustness in real-world scenarios.},
-	publisher = {arXiv},
-	author = {Wang, Jihong and Zhou, Jiamu and Zhang, Weiming and Liu, Weiwen and Zhang, Zhuosheng and Lou, Xingyu and Zhang, Weinan and Deng, Huarong and Wang, Jun},
+	publisher = {Association for Computational Linguistics},
+	author = {Wang, Jihong and Zhou, Jiamu and Zhang, Weiming and Wang, Teng and Liu, Weiwen and Zhang, Zhuosheng and Lou, Xingyu and Zhang, Weinan and Deng, Huarong and Wang, Jun},
 	year = {2026},
-	note = {Version Number: 2},
 	keywords = {FOS: Computer and information sciences, Human-Computer Interaction (cs.HC), visual, text},
 	annote = {framework, prompting LLM
 },
@@ -138,7 +134,6 @@ url = {https://dl.acm.org/doi/10.5555/3780338.3780932}
 	publisher = {arXiv},
 	author = {Guo, Yuyu and Yang, Wenjie and Yang, Siyuan and Liu, Ziyang and Chen, Cheng and Wei, Yuan and Hu, Yun and Huang, Yang and Hao, Guoliang and Yuan, Dongsheng and Wang, Jianming and Chen, Xin and Yu, Hang and Lei, Lei and Di, Peng},
 	year = {2026},
-	note = {Version Number: 1},
 	keywords = {FOS: Computer and information sciences, Artificial Intelligence (cs.AI), visual, text},
 	annote = {Qwen2.5 as a grounding MLLM
 },
@@ -165,22 +160,20 @@ title={Multimodal Web Navigation with Instruction-Finetuned Foundation Models},
 author={Hiroki Furuta and Kuang-Huei Lee and Ofir Nachum and Yutaka Matsuo and Aleksandra Faust and Shixiang Shane Gu and Izzeddin Gur},
 booktitle={The Twelfth International Conference on Learning Representations},
 year={2024},
-url={https://iclr.cc/virtual/2023/13617}
+url={https://iclr.cc/virtual/2024/poster/18215}
 }
 
 @inproceedings{zheng_gpt-4vision_2024,
 author = {Zheng, Boyuan and Gou, Boyu and Kil, Jihyung and Sun, Huan and Su, Yu},
-title = {GPT-4V(ision) is a generalist web agent, if grounded},
+title = {{GPT}-4{V}(ision) is a {Generalist} {Web} {Agent}, if {Grounded}},
 year = {2024},
-publisher = {JMLR.org},
+publisher = {PMLR},
 abstract = {The recent development on large multimodal models (LMMs), especially GPT-4V(ision) and Gemini, has been quickly expanding the capability boundaries of multimodal models beyond traditional tasks like image captioning and visual question answering. In this work, we explore the potential of LMMs like GPT-4V as a generalist web agent that can follow natural language instructions to complete tasks on any given website. We propose SEEACT, a generalist web agent that harnesses the power of LMMs for integrated visual understanding and acting on the web. We evaluate on the recent MIND2WEB benchmark. In addition to standard offline evaluation on cached websites, we enable a new online evaluation setting by developing a tool that allows running web agents on live websites. We show that GPT-4V presents a great potential for web agents--it can successfully complete 51.1\% of the tasks on live websites if we manually ground its textual plans into actions on the websites. This substantially outperforms text-only LLMs like GPT-4 or smaller models (FLAN-T5 and BLIP-2) specifically finetuned for web agents. However, grounding still remains a major challenge. Existing LMM grounding strategies like set-of-mark prompting turns out to be not effective for web agents, and the best grounding strategy we develop in this paper leverages both the HTML structure and visuals. Yet, there is still a substantial gap with oracle grounding, leaving ample room for further improvement. All code, data, and evaluation tools are available at https://github.com/OSU-NLP-Group/SeeAct.},
 booktitle = {Proceedings of the 41st International Conference on Machine Learning},
-articleno = {2538},
-pages = {61349 -- 61385},
-numpages = {37},
-location = {Vienna, Austria},
-series = {ICML'24},
-url = {https://dl.acm.org/doi/10.5555/3692070.3694608},
+series = {Proceedings of Machine Learning Research},
+volume = {235},
+pages = {61349--61385},
+url = {https://proceedings.mlr.press/v235/zheng24e.html},
 }
 
 @inproceedings{zhang_you_2024,
@@ -189,7 +182,7 @@ url = {https://dl.acm.org/doi/10.5555/3692070.3694608},
 	shorttitle = {You {Only} {Look} at {Screens}},
 	url = {https://aclanthology.org/2024.findings-acl.186},
 	doi = {10.18653/v1/2024.findings-acl.186},
-	booktitle = {Findings of the {Association} for {Computational} {Linguistics} {ACL} 2024},
+	booktitle = {Findings of the {Association} for {Computational} {Linguistics}: {ACL} 2024},
 	publisher = {Association for Computational Linguistics},
 	author = {Zhang, Zhuosheng and Zhang, Aston},
 	year = {2024},
@@ -202,10 +195,11 @@ url = {https://dl.acm.org/doi/10.5555/3692070.3694608},
 
 @misc{lu_omniparser_2024,
 title={OmniParser for Pure Vision Based {GUI} Agent},
-author={Yadong Lu and Jianwei Yang and yelong shen and Ahmed Hassan Awadallah},
-year={2025},
+author={Yadong Lu and Jianwei Yang and Yelong Shen and Ahmed Hassan Awadallah},
+year={2024},
+publisher = {arXiv},
 doi = {10.48550/ARXIV.2408.00203},
-url={https://openreview.net/forum?id=C6hUK6Q1Pi}
+url={https://arxiv.org/abs/2408.00203}
 }
 
 @inproceedings{nguyen_gui_2025,
@@ -238,17 +232,19 @@ url={https://openreview.net/forum?id=C6hUK6Q1Pi}
 	file = {PDF:C\:\\Users\\Adrian\\Zotero\\storage\\2JI3633I\\Yang et al. - 2025 - Aria-UI Visual Grounding for GUI Instructions.pdf:application/pdf},
 }
 
-@misc{xu_aguvis_2024,
+@inproceedings{xu_aguvis_2024,
 	title = {Aguvis: {Unified} {Pure} {Vision} {Agents} for {Autonomous} {GUI} {Interaction}},
 	copyright = {Creative Commons Attribution Non Commercial No Derivatives 4.0 International},
 	shorttitle = {Aguvis},
-	url = {https://arxiv.org/abs/2412.04454},
-	doi = {10.48550/ARXIV.2412.04454},
+	url = {https://proceedings.mlr.press/v267/xu25ae.html},
+	booktitle = {Proceedings of the 42nd {International} {Conference} on {Machine} {Learning}},
+	series = {Proceedings of {Machine} {Learning} {Research}},
+	volume = {267},
+	pages = {69772--69805},
 	abstract = {Automating GUI tasks remains challenging due to reliance on textual representations, platform-specific action spaces, and limited reasoning capabilities. We introduce Aguvis, a unified vision-based framework for autonomous GUI agents that directly operates on screen images, standardizes cross-platform interactions and incorporates structured reasoning via inner monologue. To enable this, we construct Aguvis Data Collection, a large-scale dataset with multimodal grounding and reasoning annotations, and develop a two-stage training pipeline that separates GUI grounding from planning and reasoning. Experiments show that Aguvis achieves state-of-the-art performance across offline and real-world online benchmarks, marking the first fully autonomous vision-based GUI agent that operates without closed-source models. We open-source all datasets, models, and training recipes at https://aguvis-project.github.io to advance future research.},
-	publisher = {arXiv},
+	publisher = {PMLR},
 	author = {Xu, Yiheng and Wang, Zekun and Wang, Junli and Lu, Dunjie and Xie, Tianbao and Saha, Amrita and Sahoo, Doyen and Yu, Tao and Xiong, Caiming},
-	year = {2024},
-	note = {Version Number: 2},
+	year = {2025},
 	keywords = {Computation and Language (cs.CL), FOS: Computer and information sciences, visual},
 	annote = {
 purely visual, 1196 tokens per 720p image, split to grounding and planning
@@ -257,12 +253,11 @@ purely visual, 1196 tokens per 720p image, split to grounding and planning
 }
 
 @inproceedings{xue_illusion_2025,
-    booktitle = {COLM 2025},
+    booktitle = {Second Conference on Language Modeling},
 	title = {An {Illusion} of {Progress}? {Assessing} the {Current} {State} of {Web} {Agents}},
 	copyright = {arXiv.org perpetual, non-exclusive license},
 	shorttitle = {An {Illusion} of {Progress}?},
 	url = {https://openreview.net/forum?id=6jZi4HSs6o#},
-	doi = {10.48550/ARXIV.2504.01382},
 	abstract = {As digitalization and cloud technologies evolve, the web is becoming increasingly important in the modern society. Autonomous web agents based on large language models (LLMs) hold a great potential in work automation. It is therefore important to accurately measure and monitor the progression of their capabilities. In this work, we conduct a comprehensive and rigorous assessment of the current state of web agents. Our results depict a very different picture of the competency of current agents, suggesting over-optimism in previously reported results. This gap can be attributed to shortcomings in existing benchmarks. We introduce Online-Mind2Web, an online evaluation benchmark consisting of 300 diverse and realistic tasks spanning 136 websites. It enables us to evaluate web agents under a setting that approximates how real users use these agents. To facilitate more scalable evaluation and development, we also develop a novel LLM-as-a-Judge automatic evaluation method and show that it can achieve around 85\% agreement with human judgment, substantially higher than existing methods. Finally, we present the first comprehensive comparative analysis of current web agents, highlighting both their strengths and limitations to inspire future research.},
 	author = {Xue, Tianci and Qi, Weijian and Shi, Tianneng and Song, Chan Hee and Gou, Boyu and Song, Dawn and Sun, Huan and Su, Yu},
 	year = {2025},
@@ -272,10 +267,12 @@ purely visual, 1196 tokens per 720p image, split to grounding and planning
 xie_scaling_2025,
 title={Scaling Computer-Use Grounding via User Interface Decomposition and Synthesis},
 author={Tianbao Xie and Jiaqi Deng and Xiaochuan Li and Junlin Yang and Haoyuan Wu and Jixuan Chen and Wenjing Hu and Xinyuan Wang and Yuhui Xu and Zekun Wang and Yiheng Xu and Junli Wang and Doyen Sahoo and Tao Yu and Caiming Xiong},
-booktitle={The Thirty-ninth Annual Conference on Neural Information Processing Systems Datasets and Benchmarks Track},
-year={2026},
-url={https://neurips.cc/virtual/2025/loc/san-diego/poster/121759}
-
+booktitle={Advances in {Neural} {Information} {Processing} {Systems}, {Datasets} and {Benchmarks} {Track}},
+volume={38},
+publisher={Curran Associates, Inc.},
+year={2025},
+doi={10.52202/085713-0817},
+url={https://proceedings.neurips.cc/paper_files/paper/2025/hash/22c868099177ee278eb7baccec649f35-Abstract-Datasets_and_Benchmarks_Track.html}
 }
 
 @inproceedings{
@@ -285,7 +282,7 @@ author={Boyu Gou and Ruohan Wang and Boyuan Zheng and Yanan Xie and Cheng Chang 
 booktitle={The Thirteenth International Conference on Learning Representations},
 year={2025},
 url={https://iclr.cc/virtual/2025/poster/32062}
-}}
+}
 
 @inproceedings{cheng_seeclick_2024,
 	address = {Bangkok, Thailand},
@@ -327,17 +324,16 @@ url={https://iclr.cc/virtual/2025/poster/32062}
 
 @misc{venus15,
       title={UI-Venus-1.5 Technical Report}, 
-      author={Venus Team and Changlong Gao and Zhangxuan Gu and Yulin Liu and Xinyu Qiu and Shuheng Shen and Yue Wen and Tianyu Xia and Zhenyu Xu and Zhengwen Zeng and Beitong Zhou and Xingran Zhou and Weizhi Chen and Sunhao Dai and Jingya Dou and Yichen Gong and Yuan Guo and Zhenlin Guo and Feng Li and Qian Li and Jinzhen Lin and Yuqi Zhou and Linchao Zhu and Liang Chen and Zhenyu Guo and Changhua Meng and Weiqiang Wang},
+      author={{Venus Team} and Changlong Gao and Zhangxuan Gu and Yulin Liu and Xinyu Qiu and Shuheng Shen and Yue Wen and Tianyu Xia and Zhenyu Xu and Zhengwen Zeng and Beitong Zhou and Xingran Zhou and Weizhi Chen and Sunhao Dai and Jingya Dou and Yichen Gong and Yuan Guo and Zhenlin Guo and Feng Li and Qian Li and Jinzhen Lin and Yuqi Zhou and Linchao Zhu and Liang Chen and Zhenyu Guo and Changhua Meng and Weiqiang Wang},
       year={2026},
-      eprint={2602.09082},
-      archivePrefix={arXiv},
-      primaryClass={cs.CV},
-      url={https://arxiv.org/abs/2602.09082}, 
+      publisher={arXiv},
+      doi={10.48550/arXiv.2602.09082},
+      url={https://arxiv.org/abs/2602.09082},
 }
 
 @inproceedings{prabhu2025waltwebagentslearn,
 title={{WALT}: Web Agents that Learn Tools},
-author={Viraj Prabhu and Yutong Dai and Matthew Fernandez and Krithika Ramakrishnan and Jing Gu and Yanqi Luo and silvio savarese and Caiming Xiong and Junnan Li and Zeyuan Chen and Ran Xu},
+author={Viraj Prabhu and Yutong Dai and Matthew Fernandez and Krithika Ramakrishnan and Jing Gu and Yanqi Luo and Silvio Savarese and Caiming Xiong and Junnan Li and Zeyuan Chen and Ran Xu},
 booktitle={The Fourteenth International Conference on Learning Representations},
 year={2026},
 url={https://iclr.cc/virtual/2026/poster/10008481}
@@ -349,7 +345,7 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
   year         = {2026},
   organization = {Anthropic},
   version      = {4.6},
-  note     = {Prompt: „Summarize state of the art web agent grounding approaches"},
+  note     = {Prompt: ``Summarize state of the art web agent grounding approaches''},
   url          = {https://claude.ai/share/d89648ba-6314-4a1e-b92f-219c5531505d},
   urldate      = {2026-05-14},
   publisher = {Claude},
@@ -367,13 +363,13 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
 	url = {https://proceedings.mlr.press/v235/lu24e.html},
 }
 
-@misc{fan_webchain_2026,
+@inproceedings{fan_webchain_2026,
 	title = {{WebChain}: {A} {Large}-{Scale} {Human}-{Annotated} {Dataset} of {Real}-{World} {Web} {Interaction} {Traces}},
 	author = {Fan, Sicheng and Wan, Rui and Leng, Yifei and Liang, Gaoning and Ling, Li and Shang, Yanyi and Kong, Dehan},
-	publisher = {arXiv},
+	booktitle = {Proceedings of the {IEEE}/{CVF} {Conference} on {Computer} {Vision} and {Pattern} {Recognition} ({CVPR})},
+	pages = {6209--6218},
 	year = {2026},
-	doi = {10.48550/arXiv.2603.05295},
-	url = {https://arxiv.org/abs/2603.05295},
+	url = {https://openaccess.thecvf.com/content/CVPR2026/html/Fan_WebChain_A_Large-Scale_Human-Annotated_Dataset_of_Real-World_Web_Interaction_Traces_CVPR_2026_paper.html},
 }
 
 @misc{nussbaum_nomic_2024,
@@ -390,6 +386,7 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
 	author = {Liu, Haotian and Li, Chunyuan and Wu, Qingyang and Lee, Yong Jae},
 	booktitle = {Advances in {Neural} {Information} {Processing} {Systems}},
 	volume = {36},
+	pages = {34892--34916},
 	publisher = {Curran Associates, Inc.},
 	year = {2023},
 	doi = {10.52202/075280-1516},
@@ -433,13 +430,16 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
 	url = {https://openreview.net/forum?id=nZeVKeeFYf9},
 }
 
-@misc{greenewald_activated_2025,
+@inproceedings{greenewald_activated_2025,
 	title = {Activated {LoRA}: {Fine}-tuned {LLMs} for {Intrinsics}},
 	author = {Greenewald, Kristjan and Lastras, Luis and Parnell, Thomas and Shah, Vraj and Popa, Lucian and Zizzo, Giulio and Gunasekara, Chulaka and Rawat, Ambrish and Cox, David},
-	publisher = {arXiv},
+	booktitle = {Advances in {Neural} {Information} {Processing} {Systems}},
+	volume = {38},
+	pages = {53022--53049},
+	publisher = {Curran Associates, Inc.},
 	year = {2025},
-	doi = {10.48550/arXiv.2504.12397},
-	url = {https://arxiv.org/abs/2504.12397},
+	doi = {10.52202/085713-1769},
+	url = {https://proceedings.neurips.cc/paper_files/paper/2025/hash/4d0b6303d4a4811445f69f357bf6def5-Abstract-Conference.html},
 }
 
 @inproceedings{bulatov_recurrent_2022,
@@ -447,19 +447,23 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
 	author = {Bulatov, Aydar and Kuratov, Yuri and Burtsev, Mikhail S.},
 	booktitle = {Advances in {Neural} {Information} {Processing} {Systems}},
 	volume = {35},
+	pages = {11079--11091},
 	publisher = {Curran Associates, Inc.},
 	year = {2022},
 	doi = {10.52202/068431-0805},
 	url = {https://proceedings.neurips.cc/paper_files/paper/2022/hash/47e288629a6996a17ce50b90a056a0e1-Abstract-Conference.html},
 }
 
-@misc{bulatov_scaling_2023,
-	title = {Scaling {Transformer} to {1M} tokens and beyond with {RMT}},
+@article{bulatov_scaling_2023,
+	title = {Beyond {Attention}: {Breaking} the {Limits} of {Transformer} {Context} {Length} with {Recurrent} {Memory}},
 	author = {Bulatov, Aydar and Kuratov, Yuri and Kapushev, Yermek and Burtsev, Mikhail S.},
-	publisher = {arXiv},
-	year = {2023},
-	doi = {10.48550/arXiv.2304.11062},
-	url = {https://arxiv.org/abs/2304.11062},
+	journal = {Proceedings of the AAAI Conference on Artificial Intelligence},
+	volume = {38},
+	number = {16},
+	pages = {17700--17708},
+	year = {2024},
+	doi = {10.1609/aaai.v38i16.29722},
+	url = {https://ojs.aaai.org/index.php/AAAI/article/view/29722},
 }
 
 @inproceedings{kuratov_babilong_2024,
@@ -467,9 +471,11 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
 	author = {Kuratov, Yuri and Bulatov, Aydar and Anokhin, Petr and Rodkin, Ivan and Sorokin, Dmitry and Sorokin, Artyom and Burtsev, Mikhail},
 	booktitle = {Advances in {Neural} {Information} {Processing} {Systems}, {Datasets} and {Benchmarks} {Track}},
 	volume = {37},
+	pages = {106519--106554},
+	publisher = {Curran Associates, Inc.},
 	year = {2024},
-	doi = {10.48550/arXiv.2406.10149},
-	url = {https://arxiv.org/abs/2406.10149},
+	doi = {10.52202/079017-3381},
+	url = {https://proceedings.neurips.cc/paper_files/paper/2024/hash/c0d62e70dbc659cc9bd44cbcf1cb652f-Abstract-Datasets_and_Benchmarks_Track.html},
 }
 
 @inproceedings{dettmers_qlora_2023,
@@ -477,6 +483,7 @@ url={https://iclr.cc/virtual/2026/poster/10008481}
 	author = {Dettmers, Tim and Pagnoni, Artidoro and Holtzman, Ari and Zettlemoyer, Luke},
 	booktitle = {Advances in {Neural} {Information} {Processing} {Systems}},
 	volume = {36},
+	pages = {10088--10115},
 	publisher = {Curran Associates, Inc.},
 	year = {2023},
 	doi = {10.52202/075280-0441},
